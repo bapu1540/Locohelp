@@ -289,15 +289,30 @@ export default function HomeScreen({
     };
   }, []);
 
-  // If user tapped a background push notification (?postId=...&viewResponses=1), highlight or open responses
+  // If user tapped a background push notification (?postId=...&viewResponses=1 or ?openChat=1), open responses (owner) or 1-on-1 chat (helper)
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const pid = params.get('postId');
       const viewResp = params.get('viewResponses');
+      const openChatParam = params.get('openChat');
+
+      const clearNotificationQuery = () => {
+        try {
+          const cleanUrl = window.location.pathname + window.location.hash;
+          window.history.replaceState({}, '', cleanUrl || '/');
+        } catch {}
+      };
+
+      if (openChatParam === '1' && !pid) {
+        clearNotificationQuery();
+        handleSafeOpenChat();
+        return;
+      }
+
       if (pid) {
         setNewlyCreatedId(pid);
-        if (viewResp === '1' && intents.length > 0) {
+        if ((viewResp === '1' || openChatParam === '1') && intents.length > 0) {
           const found = intents.find(i => i.id === pid);
           if (found) {
             let myPostIds: string[] = [];
@@ -312,9 +327,12 @@ export default function HomeScreen({
               (foundAuthorId && viewerIdentities.has(foundAuthorId)) ||
               (foundAuthorEmail && viewerIdentities.has(foundAuthorEmail))
             );
-            if (isOwner) {
+            clearNotificationQuery();
+            if (viewResp === '1' && isOwner) {
               setSelectedIntentForResponses(found);
               setIsResponsesModalOpen(true);
+            } else if (openChatParam === '1') {
+              handleSafeOpenChat(found);
             }
           }
         }

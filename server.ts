@@ -492,14 +492,52 @@ async function sendFcmMulticastPush(payload: {
 // REAL-TIME SERVER-SENT EVENTS (SSE) STREAM ENGINE
 // Broadcasts new_post and new_response events to all connected clients in 0ms
 // ==========================================
-const sseClients = new Set<express.Response>();
+type SseClientEntry = {
+  res: express.Response;
+  identities: Set<string>;
+  isAdmin: boolean;
+};
+
+const sseClients = new Set<SseClientEntry>();
 
 function broadcastRealtimeEvent(eventName: string, payload: Record<string, any>): void {
   const fullData = JSON.stringify({ type: eventName, ...payload, timestamp: Date.now() });
   const sseFrame = `event: ${eventName}\ndata: ${fullData}\n\ndata: ${fullData}\n\n`;
   for (const client of sseClients) {
     try {
-      client.write(sseFrame);
+      client.res.write(sseFrame);
+    } catch {
+      sseClients.delete(client);
+    }
+  }
+}
+
+function sendScopedRealtimeEvent(
+  eventName: string,
+  recipients: Array<{
+    identities: Set<string>;
+    payload: Record<string, any>;
+    includeAdmins?: boolean;
+  }>
+): void {
+  for (const client of sseClients) {
+    try {
+      let matchedPayload: Record<string, any> | null = null;
+      for (const rec of recipients) {
+        const matchesAdmin = Boolean(rec.includeAdmins && client.isAdmin);
+        const matchesIdentity =
+          client.identities.size > 0 &&
+          rec.identities.size > 0 &&
+          Array.from(client.identities).some((id) => rec.identities.has(id));
+        if (matchesAdmin || matchesIdentity) {
+          matchedPayload = rec.payload;
+          break;
+        }
+      }
+      if (!matchedPayload) continue;
+      const fullData = JSON.stringify({ type: eventName, ...matchedPayload, timestamp: Date.now() });
+      const sseFrame = `event: ${eventName}\ndata: ${fullData}\n\ndata: ${fullData}\n\n`;
+      client.res.write(sseFrame);
     } catch {
       sseClients.delete(client);
     }
@@ -8758,21 +8796,78 @@ async function startServer() {
       (res as any).flushHeaders();
     }
 
+    const clientEntry: SseClientEntry = {
+      res,
+      identities: new Set<string>(),
+      isAdmin: false
+    };
+
+    try {
+      const candidateTokens: string[] = [];
+      const qToken = String(req.query.token || "").trim();
+      const qAdminToken = String(req.query.adminToken || "").trim();
+      if (qToken) candidateTokens.push(qToken);
+      if (qAdminToken) candidateTokens.push(qAdminToken);
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        candidateTokens.push(authHeader.substring(7).trim());
+      }
+      if (req.headers["x-auth-token"]) {
+        candidateTokens.push(String(req.headers["x-auth-token"]).trim());
+      }
+      if (req.headers["x-admin-token"]) {
+        candidateTokens.push(String(req.headers["x-admin-token"]).trim());
+      }
+      if (req.headers.cookie) {
+        const match = req.headers.cookie.match(/locohelp_token=([^;]+)/);
+        if (match && match[1]) candidateTokens.push(match[1].trim());
+      }
+
+      const baseIds = new Set<string>();
+      for (const tok of candidateTokens) {
+        if (!tok) continue;
+        const decoded = verifySessionToken(tok);
+        if (decoded && (decoded.uid || decoded.email || decoded.phone)) {
+          const emailLower = String(decoded.email || "").trim().toLowerCase();
+          const uidStr = String(decoded.uid || "").trim();
+          const phoneDigits = normalizePhoneDigitsServer(String(decoded.phone || ""));
+          buildServerIdentitySet(uidStr, emailLower).forEach((id) => baseIds.add(id));
+          if (phoneDigits) {
+            baseIds.add(phoneDigits);
+            baseIds.add(`phone_${phoneDigits}`);
+            baseIds.add(`${phoneDigits}@phone.locohelp.com`);
+          }
+          if (decoded.role === "admin" && AUTHORIZED_ADMIN_EMAILS.has(emailLower)) {
+            clientEntry.isAdmin = true;
+          }
+        }
+      }
+
+      baseIds.forEach((id) => clientEntry.identities.add(id));
+      if (baseIds.size > 0) {
+        void expandIdentitySetFromDb(baseIds)
+          .then((expanded) => {
+            expanded.forEach((id) => clientEntry.identities.add(id));
+          })
+          .catch(() => {});
+      }
+    } catch {}
+
     res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`);
-    sseClients.add(res);
+    sseClients.add(clientEntry);
 
     const heartbeat = setInterval(() => {
       try {
         res.write(`: heartbeat ${Date.now()}\n\n`);
       } catch {
         clearInterval(heartbeat);
-        sseClients.delete(res);
+        sseClients.delete(clientEntry);
       }
     }, 20000);
 
     req.on("close", () => {
       clearInterval(heartbeat);
-      sseClients.delete(res);
+      sseClients.delete(clientEntry);
     });
   });
 
@@ -12687,16 +12782,33 @@ async function startServer() {
         (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
       );
 
-      const responseObject = {
+      const ownerResponseObject = {
         ...newMsg,
         responseCount: updatedResponseCount,
         response_count: updatedResponseCount,
         repliers: updatedRepliers
       };
 
-      // Immediately broadcast new_response & new_chat_message via SSE so both Post Owner and Helper sync in 0ms
+      const helperResponseObject = {
+        ...newMsg
+      };
+
+      // Immediately deliver new_response via SSE ONLY to the Post Owner (with full repliers)
+      // and the specific 1-on-1 Helper (without other helpers' replies or counts)
       if (postId && postId !== "general") {
-        broadcastRealtimeEvent("new_response", {
+        const helperBaseIdentities = buildServerIdentitySet(
+          helperId,
+          helperEmailVal || (!isSenderPostOwner ? newMsg.senderEmail : "")
+        );
+        if (!isSenderPostOwner && newMsg.senderId) {
+          buildServerIdentitySet(newMsg.senderId, newMsg.senderEmail).forEach((id) => helperBaseIdentities.add(id));
+        }
+        if (isSenderPostOwner && resolvedReceiverId) {
+          buildServerIdentitySet(resolvedReceiverId, helperEmailVal).forEach((id) => helperBaseIdentities.add(id));
+        }
+        const helperIdentities = await expandIdentitySetFromDb(helperBaseIdentities).catch(() => helperBaseIdentities);
+
+        const baseEventMeta = {
           postId,
           post_id: postId,
           conversationId: effectiveConvId,
@@ -12705,12 +12817,30 @@ async function startServer() {
           helper_id: helperId,
           postOwnerId: effectivePosterId,
           post_owner_id: effectivePosterId,
-          receiverId: resolvedReceiverId,
-          response: responseObject,
-          responseCount: updatedResponseCount,
-          response_count: updatedResponseCount,
-          repliers: updatedRepliers
-        });
+          receiverId: resolvedReceiverId
+        };
+
+        sendScopedRealtimeEvent("new_response", [
+          {
+            identities: posterIdentities,
+            includeAdmins: true,
+            payload: {
+              ...baseEventMeta,
+              response: ownerResponseObject,
+              responseCount: updatedResponseCount,
+              response_count: updatedResponseCount,
+              repliers: updatedRepliers
+            }
+          },
+          {
+            identities: helperIdentities,
+            includeAdmins: false,
+            payload: {
+              ...baseEventMeta,
+              response: helperResponseObject
+            }
+          }
+        ]);
       }
 
       // 3. Trigger Web Push & FCM Notification to receiverId (for both Post Replies AND Direct Expert/User Chats)
@@ -12798,7 +12928,9 @@ async function startServer() {
 
           const isDirectChat = !postId || postId === "general";
           const replyUrl = isDirectChat
-            ? `${originUrl}/`
+            ? `${originUrl}/?openChat=1`
+            : isSenderPostOwner
+            ? `${originUrl}/?postId=${encodeURIComponent(postId)}&openChat=1`
             : `${originUrl}/?postId=${encodeURIComponent(postId)}&viewResponses=1`;
 
           const pushTitle = isDirectChat
@@ -12846,7 +12978,8 @@ async function startServer() {
         }
       })();
 
-      res.status(201).json(responseObject);
+      const canSeeAllRepliers = isSenderPostOwner || isRequestAdmin(req);
+      res.status(201).json(canSeeAllRepliers ? ownerResponseObject : helperResponseObject);
     } catch (e) {
       console.error("Failed to save message:", e);
       res.status(500).json({ error: "Failed to save message" });

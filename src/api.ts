@@ -2609,16 +2609,47 @@ type RealtimeStreamHandlers = {
 };
 
 let sharedEventSource: EventSource | null = null;
+let sharedEventSourceTokenKey = '';
 let sharedReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 const streamSubscribers = new Set<RealtimeStreamHandlers>();
 
+function getRealtimeStreamUrlAndKey(): { url: string; key: string } {
+  try {
+    const token = localStorage.getItem('locohelp_token') || '';
+    const adminToken =
+      sessionStorage.getItem('locohelp_admin_token') ||
+      localStorage.getItem('locohelp_admin_token') ||
+      '';
+    const params = new URLSearchParams();
+    if (token) params.set('token', token);
+    if (adminToken) params.set('adminToken', adminToken);
+    const qs = params.toString();
+    return {
+      url: qs ? `/api/stream?${qs}` : '/api/stream',
+      key: `${token}::${adminToken}`
+    };
+  } catch {
+    return { url: '/api/stream', key: '' };
+  }
+}
+
 function ensureSharedEventSource() {
   if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
-  if (sharedEventSource || streamSubscribers.size === 0) return;
+  if (streamSubscribers.size === 0) return;
+
+  const { url, key } = getRealtimeStreamUrlAndKey();
+  if (sharedEventSource && sharedEventSourceTokenKey === key) return;
+  if (sharedEventSource) {
+    try {
+      sharedEventSource.close();
+    } catch {}
+    sharedEventSource = null;
+  }
 
   try {
-    const es = new EventSource('/api/stream');
+    const es = new EventSource(url);
     sharedEventSource = es;
+    sharedEventSourceTokenKey = key;
 
     es.addEventListener('new_post', (event: MessageEvent) => {
       try {
@@ -2654,6 +2685,7 @@ function ensureSharedEventSource() {
       } catch {}
       if (sharedEventSource === es) {
         sharedEventSource = null;
+        sharedEventSourceTokenKey = '';
       }
       if (streamSubscribers.size > 0 && !sharedReconnectTimer) {
         sharedReconnectTimer = setTimeout(() => {
@@ -2664,6 +2696,7 @@ function ensureSharedEventSource() {
     };
   } catch {
     sharedEventSource = null;
+    sharedEventSourceTokenKey = '';
     if (streamSubscribers.size > 0 && !sharedReconnectTimer) {
       sharedReconnectTimer = setTimeout(() => {
         sharedReconnectTimer = null;
@@ -2671,6 +2704,14 @@ function ensureSharedEventSource() {
       }, 2000);
     }
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', () => {
+    if (streamSubscribers.size > 0) {
+      ensureSharedEventSource();
+    }
+  });
 }
 
 export function subscribeToRealtimeStream(handlers: RealtimeStreamHandlers): () => void {
