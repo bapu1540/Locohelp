@@ -648,6 +648,21 @@ function AppContent() {
     }
   }, [currentScreen]);
 
+  // Mark a live post as viewed whenever opened from any screen/notification so its unseen badge clears
+  useEffect(() => {
+    const pid = String(activeIntent?.id || '').trim();
+    if (!pid) return;
+    try {
+      const prev = JSON.parse(localStorage.getItem('locohelp_seen_live_post_ids_v1') || '[]');
+      const arr = Array.isArray(prev) ? prev.map((x: any) => String(x)) : [];
+      if (!arr.includes(pid)) {
+        const next = [...arr, pid].slice(-300);
+        localStorage.setItem('locohelp_seen_live_post_ids_v1', JSON.stringify(next));
+        window.dispatchEvent(new CustomEvent('locohelp_live_posts_seen'));
+      }
+    } catch {}
+  }, [activeIntent?.id]);
+
   // Initialize base history entry and arm on user gesture so mobile Chrome/Android Back button never exits the website
   const historyGuardArmedRef = React.useRef(false);
   useEffect(() => {

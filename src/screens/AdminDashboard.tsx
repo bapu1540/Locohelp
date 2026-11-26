@@ -195,6 +195,12 @@ export default function AdminDashboard({ onBack, showToast: externalShowToast }:
   const [assetLinksPackage, setAssetLinksPackage] = useState('com.locohelp.twa');
   const [assetLinksSha256, setAssetLinksSha256] = useState('');
   const [isSavingAssetLinks, setIsSavingAssetLinks] = useState(false);
+  const [assetLinksLiveList, setAssetLinksLiveList] = useState<any[]>([]);
+  const [isVerifyingAssetLinks, setIsVerifyingAssetLinks] = useState(false);
+  const [assetLinksVerifyStatus, setAssetLinksVerifyStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   // Active Dedicated Sub-Page Module
   const [activeModule, setActiveModule] = useState<AdminModuleId>('home');
@@ -3000,12 +3006,14 @@ export default function AdminDashboard({ onBack, showToast: externalShowToast }:
                       onClick={async () => {
                         setIsMoreMenuOpen(false);
                         setIsAssetLinksModalOpen(prev => !prev);
+                        setAssetLinksVerifyStatus(null);
                         try {
                           const r = await fetch('/api/admin/assetlinks-config', { headers: getAuthHeaders() });
                           if (r.ok) {
                             const d = await r.json();
                             if (d.packageName) setAssetLinksPackage(d.packageName);
                             if (d.sha256Fingerprint) setAssetLinksSha256(d.sha256Fingerprint);
+                            if (Array.isArray(d.assetlinks)) setAssetLinksLiveList(d.assetlinks);
                           }
                         } catch {}
                       }}
@@ -3036,14 +3044,14 @@ export default function AdminDashboard({ onBack, showToast: externalShowToast }:
                     <h4 className="text-xs sm:text-sm font-black text-white">
                       📱 Play Store App Fullscreen Setup (`/.well-known/assetlinks.json`)
                     </h4>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Google Play Console &rarr; Setup &rarr; App signing से अपना <strong>SHA-256 certificate fingerprint</strong> और <strong>Package Name</strong> यहाँ सेव करें ताकि ऐप में ऊपर वेबसाइट की लिंक पट्टी (URL Bar) न दिखे।
+                    <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                      Google Play Console &rarr; <strong>Test and release &rarr; Setup &rarr; App signing</strong> માંથી <strong>App signing key certificate</strong> નો <strong>SHA-256 certificate fingerprint</strong> (Upload key નહીં!) અને exact <strong>Package Name</strong> અહીં સેવ કરો. (એકથી વધુ હોય તો comma થી અલગ લખી શકો).
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setIsAssetLinksModalOpen(false)}
-                    className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                    className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -3057,13 +3065,13 @@ export default function AdminDashboard({ onBack, showToast: externalShowToast }:
                       type="text"
                       value={assetLinksPackage}
                       onChange={(e) => setAssetLinksPackage(e.target.value)}
-                      placeholder="e.g. com.locohelp.twa"
+                      placeholder="e.g. com.locohelp.app"
                       className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white font-mono"
                     />
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
-                      SHA-256 Certificate Fingerprint (Play Console App Signing)
+                      SHA-256 Certificate Fingerprint (Play Console App Signing Key)
                     </label>
                     <div className="flex gap-2">
                       <input
@@ -3078,6 +3086,7 @@ export default function AdminDashboard({ onBack, showToast: externalShowToast }:
                         disabled={isSavingAssetLinks}
                         onClick={async () => {
                           setIsSavingAssetLinks(true);
+                          setAssetLinksVerifyStatus(null);
                           try {
                             const r = await fetch('/api/admin/assetlinks-config', {
                               method: 'POST',
@@ -3087,13 +3096,26 @@ export default function AdminDashboard({ onBack, showToast: externalShowToast }:
                                 sha256Fingerprint: assetLinksSha256.trim()
                               })
                             });
-                            if (r.ok) {
+                            const data = await r.json().catch(() => ({}));
+                            if (r.ok && data.success) {
+                              if (Array.isArray(data.assetlinks)) setAssetLinksLiveList(data.assetlinks);
+                              setAssetLinksVerifyStatus({
+                                ok: true,
+                                message: '✅ Saved to Database & /.well-known/assetlinks.json! હવે ફોનમાં એપ uninstall કરીને Play Store માંથી ફરી install કરો (અથવા Chrome cache clear કરો).'
+                              });
                               showToast('✅ Play Store AssetLinks SHA-256 Saved! App will open Fullscreen.');
-                              setIsAssetLinksModalOpen(false);
                             } else {
-                              showToast('❌ Failed to save AssetLinks config');
+                              setAssetLinksVerifyStatus({
+                                ok: false,
+                                message: data?.error || '❌ Failed to save AssetLinks config'
+                              });
+                              showToast(data?.error || '❌ Failed to save AssetLinks config');
                             }
                           } catch {
+                            setAssetLinksVerifyStatus({
+                              ok: false,
+                              message: '❌ Error saving AssetLinks config'
+                            });
                             showToast('❌ Error saving AssetLinks config');
                           }
                           setIsSavingAssetLinks(false);
@@ -3105,6 +3127,61 @@ export default function AdminDashboard({ onBack, showToast: externalShowToast }:
                     </div>
                   </div>
                 </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="text-[11px] text-slate-400">
+                    Active Packages:{' '}
+                    <span className="font-mono text-cyan-300">
+                      {assetLinksLiveList.map((item: any) => item?.target?.package_name).filter(Boolean).join(', ') || 'Loading...'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isVerifyingAssetLinks}
+                    onClick={async () => {
+                      setIsVerifyingAssetLinks(true);
+                      setAssetLinksVerifyStatus(null);
+                      try {
+                        const r = await fetch('/api/admin/verify-assetlinks', { headers: getAuthHeaders() });
+                        const d = await r.json().catch(() => ({}));
+                        if (r.ok && d.success) {
+                          if (Array.isArray(d.assetlinks)) setAssetLinksLiveList(d.assetlinks);
+                          if (d.googleVerifiedCount > 0) {
+                            setAssetLinksVerifyStatus({
+                              ok: true,
+                              message: `✅ Google Digital Asset Links Verified! (${d.googleVerifiedCount} rules live on ${d.assetlinksUrl})`
+                            });
+                          } else {
+                            setAssetLinksVerifyStatus({
+                              ok: false,
+                              message: `⚠️ Server serves ${d.localCount} packages, Google check: ${d.googleError || '0 statements found yet on ' + d.site}`
+                            });
+                          }
+                        } else {
+                          setAssetLinksVerifyStatus({ ok: false, message: d?.error || 'Verification failed' });
+                        }
+                      } catch {
+                        setAssetLinksVerifyStatus({ ok: false, message: 'Network error while verifying AssetLinks' });
+                      }
+                      setIsVerifyingAssetLinks(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/30 text-cyan-300 text-[11px] font-bold cursor-pointer"
+                  >
+                    {isVerifyingAssetLinks ? 'Checking Google...' : '🔍 Verify Live with Google'}
+                  </button>
+                </div>
+
+                {assetLinksVerifyStatus && (
+                  <div
+                    className={`p-2.5 rounded-xl text-[11px] font-bold border ${
+                      assetLinksVerifyStatus.ok
+                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                        : 'bg-amber-950/60 border-amber-500/40 text-amber-300'
+                    }`}
+                  >
+                    {assetLinksVerifyStatus.message}
+                  </div>
+                )}
               </div>
             </motion.div>
           )}

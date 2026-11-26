@@ -300,8 +300,22 @@ export default function HomeScreen({
         if (viewResp === '1' && intents.length > 0) {
           const found = intents.find(i => i.id === pid);
           if (found) {
-            setSelectedIntentForResponses(found);
-            setIsResponsesModalOpen(true);
+            let myPostIds: string[] = [];
+            try {
+              myPostIds = JSON.parse(localStorage.getItem('locohelp_my_post_ids') || '[]');
+            } catch {}
+            const viewerIdentities = getUserIdentitySet(getCurrentUser());
+            const foundAuthorId = String((found as any).authorId || (found as any).userId || (found as any).user_id || '').trim().toLowerCase();
+            const foundAuthorEmail = String((found as any).authorEmail || (found as any).email || '').trim().toLowerCase();
+            const isOwner = Boolean(
+              myPostIds.includes(found.id) ||
+              (foundAuthorId && viewerIdentities.has(foundAuthorId)) ||
+              (foundAuthorEmail && viewerIdentities.has(foundAuthorEmail))
+            );
+            if (isOwner) {
+              setSelectedIntentForResponses(found);
+              setIsResponsesModalOpen(true);
+            }
           }
         }
       }
@@ -1452,9 +1466,26 @@ export default function HomeScreen({
         if (!payload?.postId) return;
         const targetId = String(payload.postId);
 
+        const currentViewer = getCurrentUser();
+        const viewerIdentities = getUserIdentitySet(currentViewer);
+        let viewerMyPostIds: string[] = [];
+        try {
+          viewerMyPostIds = JSON.parse(localStorage.getItem('locohelp_my_post_ids') || '[]').map((x: any) => String(x));
+        } catch {}
+
         setIntents((prev) =>
           prev.map((item) => {
             if (item.id !== targetId) return item;
+            const itemAuthorId = String(item.authorId || (item as any).user_id || '').trim().toLowerCase();
+            const itemAuthorEmail = String((item as any).authorEmail || '').trim().toLowerCase();
+            const isViewerPostOwner = Boolean(
+              viewerMyPostIds.includes(String(item.id)) ||
+                (itemAuthorId && viewerIdentities.has(itemAuthorId)) ||
+                (itemAuthorEmail && viewerIdentities.has(itemAuthorEmail))
+            );
+            if (!isViewerPostOwner) {
+              return item;
+            }
             const prevCount = Number((item as any).responseCount ?? (item as any).response_count ?? 0);
             const incomingCount = Number(payload.responseCount ?? payload.response_count ?? 0);
             const prevResponses = Array.isArray((item as any).responses) ? (item as any).responses : [];

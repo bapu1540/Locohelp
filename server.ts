@@ -3995,33 +3995,130 @@ async function startServer() {
   // Digital Asset Links (/.well-known/assetlinks.json) for Google Play TWA Fullscreen Mode (hides top browser URL bar)
   const ASSETLINKS_CONFIG_FILE = path.join(DATA_DIR, "assetlinks_config.json");
   const OFFICIAL_ASSETLINKS_FINGERPRINTS = [
+    "B4:69:EC:D7:AE:D6:A9:02:FB:A7:F7:01:F5:7D:B7:A8:72:00:F1:5C:79:D1:A6:75:66:41:8A:C8:FD:9B:49:CD",
+    "2D:C3:82:75:9D:66:1B:15:6C:FF:43:E7:D4:A0:73:42:BB:42:38:0E:41:3C:30:D3:31:26:70:51:25:D2:31:2D",
     "19:D9:2E:34:C7:64:E5:65:96:79:46:54:22:78:5B:1F:26:A1:10:97:30:48:D7:A3:21:59:7C:E5:16:7F:E1:8E",
     "07:AD:CF:4F:96:AE:C3:86:0E:1F:20:31:89:AC:EC:D6:13:69:89:5E:03:D7:9E:F3:75:56:75:89:B4:F3:3B:BD"
   ];
   const OFFICIAL_ASSETLINKS_PACKAGES = [
     "com.locohelp.app",
     "com.locohelp.twa",
-    "app.locohelp.twa"
+    "app.locohelp.twa",
+    "com.locohelp.www.twa"
   ];
 
-  const getAssetLinksJsonList = async (): Promise<any[]> => {
-    const customSha256List: string[] = [...OFFICIAL_ASSETLINKS_FINGERPRINTS];
-    if (process.env.ANDROID_SHA256_FINGERPRINT) {
-      process.env.ANDROID_SHA256_FINGERPRINT
-        .split(/[\s,]+/)
-        .map((s) => s.trim().toUpperCase())
-        .filter((s) => Boolean(s) && !s.startsWith("00:00:00"))
-        .forEach((fp) => customSha256List.push(fp));
+  interface SavedAssetLinksConfig {
+    packageName?: string;
+    packageNames?: string[];
+    sha256Fingerprint?: string;
+    sha256Fingerprints?: string[];
+    updatedAt?: string;
+  }
+
+  let cachedAssetLinksConfig: { loadedAt: number; data: SavedAssetLinksConfig | null } = {
+    loadedAt: 0,
+    data: null
+  };
+
+  const normalizeSha256Fingerprint = (raw: string): string | null => {
+    const cleaned = String(raw || "").trim().toUpperCase().replace(/[^0-9A-F]/g, "");
+    if (cleaned.length !== 64) return null;
+    if (/^0+$/.test(cleaned)) return null;
+    const pairs = cleaned.match(/.{1,2}/g);
+    return pairs ? pairs.join(":") : null;
+  };
+
+  const parsePackageNamesList = (raw: any): string[] => {
+    const items = Array.isArray(raw) ? raw : String(raw || "").split(/[\s,;]+/);
+    return Array.from(
+      new Set(
+        items
+          .map((s) => String(s || "").trim())
+          .filter((s) => /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/.test(s))
+      )
+    );
+  };
+
+  const parseSha256List = (raw: any): string[] => {
+    const chunks = Array.isArray(raw) ? raw : String(raw || "").split(/[\n,;]+/);
+    const out: string[] = [];
+    for (const chunk of chunks) {
+      const direct = normalizeSha256Fingerprint(String(chunk || ""));
+      if (direct) {
+        out.push(direct);
+        continue;
+      }
+      // Also support space-separated multiple SHA-256 tokens
+      const tokens = String(chunk || "").trim().split(/\s+/);
+      for (const tok of tokens) {
+        const norm = normalizeSha256Fingerprint(tok);
+        if (norm) out.push(norm);
+      }
+    }
+    return Array.from(new Set(out));
+  };
+
+  const loadSavedAssetLinksConfig = async (forceRefresh = false): Promise<SavedAssetLinksConfig | null> => {
+    const now = Date.now();
+    if (!forceRefresh && cachedAssetLinksConfig.data && now - cachedAssetLinksConfig.loadedAt < 30000) {
+      return cachedAssetLinksConfig.data;
     }
 
-    const fingerprints = Array.from(new Set(customSha256List));
+    let dbCfg: SavedAssetLinksConfig | null = null;
+    if (dbPool && isDbConnected) {
+      try {
+        const r = await dbPool.query(
+          "SELECT value FROM app_settings WHERE key = 'android_assetlinks_config' LIMIT 1"
+        );
+        if (r.rows[0]?.value) {
+          const parsed = typeof r.rows[0].value === "string" ? JSON.parse(r.rows[0].value) : r.rows[0].value;
+          if (parsed && typeof parsed === "object") {
+            dbCfg = parsed;
+          }
+        }
+      } catch {}
+    }
+
+    const fileCfg = readJsonFile<SavedAssetLinksConfig | null>(ASSETLINKS_CONFIG_FILE, null);
+    const merged: SavedAssetLinksConfig | null = dbCfg || fileCfg
+      ? {
+          packageName: dbCfg?.packageName || fileCfg?.packageName || "",
+          packageNames: Array.from(
+            new Set([
+              ...parsePackageNamesList(dbCfg?.packageNames || dbCfg?.packageName),
+              ...parsePackageNamesList(fileCfg?.packageNames || fileCfg?.packageName)
+            ])
+          ),
+          sha256Fingerprint: dbCfg?.sha256Fingerprint || fileCfg?.sha256Fingerprint || "",
+          sha256Fingerprints: Array.from(
+            new Set([
+              ...parseSha256List(dbCfg?.sha256Fingerprints || dbCfg?.sha256Fingerprint),
+              ...parseSha256List(fileCfg?.sha256Fingerprints || fileCfg?.sha256Fingerprint)
+            ])
+          ),
+          updatedAt: dbCfg?.updatedAt || fileCfg?.updatedAt
+        }
+      : null;
+
+    cachedAssetLinksConfig = { loadedAt: now, data: merged };
+    return merged;
+  };
+
+  const getAssetLinksJsonList = async (forceRefresh = false): Promise<any[]> => {
+    const saved = await loadSavedAssetLinksConfig(forceRefresh);
+
+    const savedPackages = parsePackageNamesList(saved?.packageNames?.length ? saved.packageNames : saved?.packageName);
+    const envPackages = parsePackageNamesList(process.env.ANDROID_PACKAGE_NAME || "");
     const packages = Array.from(
-      new Set(
-        [
-          ...OFFICIAL_ASSETLINKS_PACKAGES,
-          process.env.ANDROID_PACKAGE_NAME ? process.env.ANDROID_PACKAGE_NAME.trim() : ""
-        ].filter(Boolean)
-      )
+      new Set([...savedPackages, ...envPackages, ...OFFICIAL_ASSETLINKS_PACKAGES])
+    );
+
+    const savedFingerprints = parseSha256List(
+      saved?.sha256Fingerprints?.length ? saved.sha256Fingerprints : saved?.sha256Fingerprint
+    );
+    const envFingerprints = parseSha256List(process.env.ANDROID_SHA256_FINGERPRINT || "");
+    const fingerprints = Array.from(
+      new Set([...savedFingerprints, ...envFingerprints, ...OFFICIAL_ASSETLINKS_FINGERPRINTS])
     );
 
     return packages.map((pkg) => ({
@@ -4040,7 +4137,8 @@ async function startServer() {
   app.get("/.well-known/assetlinks.json", async (_req, res) => {
     try {
       res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Cache-Control", "public, max-age=300");
       const list = await getAssetLinksJsonList();
       return res.status(200).send(JSON.stringify(list, null, 2));
     } catch {
@@ -4050,12 +4148,25 @@ async function startServer() {
 
   app.get("/api/admin/assetlinks-config", requireAdmin, async (_req, res) => {
     try {
-      const list = await getAssetLinksJsonList();
+      const saved = await loadSavedAssetLinksConfig(true);
+      const list = await getAssetLinksJsonList(false);
+      const savedPkgs = parsePackageNamesList(saved?.packageNames?.length ? saved.packageNames : saved?.packageName);
+      const savedFps = parseSha256List(
+        saved?.sha256Fingerprints?.length ? saved.sha256Fingerprints : saved?.sha256Fingerprint
+      );
       const first = list[0]?.target || {};
       return res.json({
         success: true,
-        packageName: first.package_name || "com.locohelp.app",
-        sha256Fingerprint: Array.isArray(first.sha256_cert_fingerprints) ? first.sha256_cert_fingerprints.join(", ") : "",
+        packageName: savedPkgs.length > 0 ? savedPkgs.join(", ") : first.package_name || "com.locohelp.app",
+        sha256Fingerprint:
+          savedFps.length > 0
+            ? savedFps.join(", ")
+            : Array.isArray(first.sha256_cert_fingerprints)
+            ? first.sha256_cert_fingerprints.join(", ")
+            : "",
+        savedPackageNames: savedPkgs,
+        savedFingerprints: savedFps,
+        updatedAt: saved?.updatedAt || null,
         assetlinks: list
       });
     } catch (e: any) {
@@ -4065,20 +4176,36 @@ async function startServer() {
 
   app.post("/api/admin/assetlinks-config", requireAdmin, async (req, res) => {
     try {
-      const packageName = String(req.body?.packageName || "com.locohelp.twa").trim();
-      const rawFp = String(req.body?.sha256Fingerprint || "").trim().toUpperCase();
-      const sha256Fingerprints = rawFp
-        .split(/[\s,]+/)
-        .map((s) => s.trim().toUpperCase())
-        .filter(Boolean);
+      const rawPkgInput = String(req.body?.packageName || "").trim();
+      const rawFpInput = String(req.body?.sha256Fingerprint || "").trim();
 
-      const cfg = {
-        packageName,
+      const packageNames = parsePackageNamesList(rawPkgInput || "com.locohelp.twa");
+      if (packageNames.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid Android Package Name format (e.g. com.locohelp.app or com.locohelp.twa)"
+        });
+      }
+
+      const sha256Fingerprints = parseSha256List(rawFpInput);
+      if (rawFpInput && sha256Fingerprints.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error:
+            "Invalid SHA-256 fingerprint! Make sure you copied the 64-character SHA-256 certificate fingerprint (NOT SHA-1) from Google Play Console → App integrity → App signing key certificate."
+        });
+      }
+
+      const cfg: SavedAssetLinksConfig = {
+        packageName: packageNames.join(", "),
+        packageNames,
         sha256Fingerprint: sha256Fingerprints.join(", "),
         sha256Fingerprints,
         updatedAt: new Date().toISOString()
       };
+
       writeJsonFile(ASSETLINKS_CONFIG_FILE, cfg);
+      cachedAssetLinksConfig = { loadedAt: Date.now(), data: cfg };
 
       if (dbPool && isDbConnected) {
         try {
@@ -4091,21 +4218,79 @@ async function startServer() {
         } catch {}
       }
 
-      const list = await getAssetLinksJsonList();
+      const list = await getAssetLinksJsonList(true);
+      const serialized = JSON.stringify(list, null, 2);
       try {
         const publicWellKnownDir = path.join(process.cwd(), "public", ".well-known");
         if (!fs.existsSync(publicWellKnownDir)) fs.mkdirSync(publicWellKnownDir, { recursive: true });
-        fs.writeFileSync(path.join(publicWellKnownDir, "assetlinks.json"), JSON.stringify(list, null, 2), "utf-8");
+        fs.writeFileSync(path.join(publicWellKnownDir, "assetlinks.json"), serialized, "utf-8");
+      } catch {}
+      try {
+        const distDir = path.join(process.cwd(), "dist");
+        if (fs.existsSync(distDir)) {
+          const distWellKnownDir = path.join(distDir, ".well-known");
+          if (!fs.existsSync(distWellKnownDir)) fs.mkdirSync(distWellKnownDir, { recursive: true });
+          fs.writeFileSync(path.join(distWellKnownDir, "assetlinks.json"), serialized, "utf-8");
+        }
       } catch {}
 
       return res.json({
         success: true,
-        packageName,
+        packageName: cfg.packageName,
         sha256Fingerprint: cfg.sha256Fingerprint,
+        savedPackageNames: packageNames,
+        savedFingerprints: sha256Fingerprints,
         assetlinks: list
       });
     } catch (e: any) {
       return res.status(500).json({ success: false, error: e.message || "Failed to save AssetLinks config" });
+    }
+  });
+
+  app.get("/api/admin/verify-assetlinks", requireAdmin, async (req, res) => {
+    try {
+      const list = await getAssetLinksJsonList(true);
+      const reqHost = String(req.query.domain || req.get("host") || "www.locohelp.com")
+        .trim()
+        .replace(/^https?:\/\//i, "")
+        .replace(/\/.*$/, "");
+      const targetSite = `https://${reqHost}`;
+      let googleApiResult: any = null;
+      let googleVerifiedCount = 0;
+      let googleError: string | null = null;
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 7000);
+        const gRes = await fetch(
+          `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=${encodeURIComponent(
+            targetSite
+          )}&relation=delegate_permission/common.handle_all_urls`,
+          { signal: controller.signal }
+        );
+        clearTimeout(timeoutId);
+        googleApiResult = await gRes.json();
+        if (Array.isArray(googleApiResult?.statements)) {
+          googleVerifiedCount = googleApiResult.statements.length;
+        }
+        if (googleApiResult?.errorCode) {
+          googleError = String(googleApiResult.errorCode);
+        }
+      } catch (err: any) {
+        googleError = err?.message || "Could not reach Google Digital Asset Links API";
+      }
+
+      return res.json({
+        success: true,
+        site: targetSite,
+        assetlinksUrl: `${targetSite}/.well-known/assetlinks.json`,
+        localCount: list.length,
+        assetlinks: list,
+        googleVerifiedCount,
+        googleError,
+        googleStatements: Array.isArray(googleApiResult?.statements) ? googleApiResult.statements : []
+      });
+    } catch (e: any) {
+      return res.status(500).json({ success: false, error: e.message || "Verification failed" });
     }
   });
 
@@ -8494,17 +8679,31 @@ async function startServer() {
         })
         .map(i => {
           const safe = redactBulkItemForPrivacy(i, isAuth, isAdmin, caller);
-          const postResponses = responsesListByIntent.get(i.id) || [];
-          const allRepliers = Array.from(repliersByIntent.get(i.id)?.values() || []).sort(
-            (a, b) => new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime()
+          const isPostOwnerOrAdmin = isSameUserOrAdmin(
+            req,
+            i.authorId || i.user_id || i.userId,
+            i.authorEmail || i.email,
+            i.authorPhone || i.phone
           );
-          const nonSelfRepliers = allRepliers.filter((r: any) => !r.isPostAuthorSelf);
-          const postRepliers = nonSelfRepliers.length > 0 ? nonSelfRepliers : allRepliers;
-          const count = Math.max(postRepliers.length, postResponses.length > 0 ? 1 : 0);
-          safe.responseCount = count;
-          safe.response_count = count;
-          safe.responses = postResponses;
-          safe.repliers = postRepliers;
+          if (isPostOwnerOrAdmin) {
+            const postResponses = responsesListByIntent.get(i.id) || [];
+            const allRepliers = Array.from(repliersByIntent.get(i.id)?.values() || []).sort(
+              (a, b) => new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime()
+            );
+            const nonSelfRepliers = allRepliers.filter((r: any) => !r.isPostAuthorSelf);
+            const postRepliers = nonSelfRepliers.length > 0 ? nonSelfRepliers : allRepliers;
+            const count = Math.max(postRepliers.length, postResponses.length > 0 ? 1 : 0);
+            safe.responseCount = count;
+            safe.response_count = count;
+            safe.responses = postResponses;
+            safe.repliers = postRepliers;
+          } else {
+            // Strict Reply Privacy: Only the post owner (or Admin) can see replies/repliers on a post
+            safe.responseCount = 0;
+            safe.response_count = 0;
+            safe.responses = [];
+            safe.repliers = [];
+          }
           // Option B Privacy: Never expose broadcast post author's mobile number publicly (contact via Chat only; Admin sees all)
           if (!isAdmin) {
             delete safe.phone;
@@ -8530,6 +8729,10 @@ async function startServer() {
         })
         .map(i => {
           const safe = redactBulkItemForPrivacy(i, false, false);
+          safe.responseCount = 0;
+          safe.response_count = 0;
+          safe.responses = [];
+          safe.repliers = [];
           delete safe.phone;
           delete safe.authorPhone;
           delete safe.contactPhone;
@@ -9833,22 +10036,44 @@ async function startServer() {
           : Promise.resolve(new Set<string>())
       ]);
       const isCallerPostOwner = Array.from(callerIdentities).some((id) => posterIdentities.has(id));
+      const isCallerAdmin = isRequestAdmin(req);
+      const canReadAllForPost = isCallerPostOwner || isCallerAdmin;
+
+      // Guests / unauthenticated callers cannot read private post replies or 1-on-1 messages
+      if (!canReadAllForPost && callerIdentities.size === 0) {
+        return res.json([]);
+      }
 
       // Authoritative helperId: prefer parsed conv_ ID or explicit queryHelperId (as long as it's not the poster's own ID)
+      // For non-owner, non-admin callers on a specific post, lock helperId strictly to the caller's own identity
+      const ownHelperFallback =
+        (userId && userId !== "guest_user") || userEmail
+          ? (userId && userId !== "guest_user" ? userId : `email_${userEmail.replace(/[^a-z0-9]/g, "_")}`)
+          : "";
       let helperId =
         parsedFromQuery?.helperId ||
         parsedFromParam?.helperId ||
         (queryHelperId && !posterIdentities.has(queryHelperId.toLowerCase()) ? queryHelperId : "") ||
-        (!isCallerPostOwner && ((userId && userId !== "guest_user") || userEmail)
-          ? (userId && userId !== "guest_user" ? userId : `email_${userEmail.replace(/[^a-z0-9]/g, "_")}`)
-          : "");
+        (!isCallerPostOwner ? ownHelperFallback : "");
       let helperEmail = !isCallerPostOwner && userEmail ? userEmail : "";
 
+      if (!canReadAllForPost && !isPersonMode) {
+        const requestedHelperMatchesCaller = Boolean(
+          (helperId && callerIdentities.has(helperId.toLowerCase())) ||
+          (helperEmail && callerIdentities.has(helperEmail.toLowerCase()))
+        );
+        if (!requestedHelperMatchesCaller) {
+          helperId = ownHelperFallback;
+          helperEmail = userEmail || "";
+        }
+      }
+
       // If conversationId was passed directly in DB, look up conversations row for authoritative postId, posterId, helperId
-      let activeConvId =
-        (queryConvId.startsWith("conv_") ? queryConvId : "") ||
-        (rawParamId.startsWith("conv_") ? rawParamId : "") ||
-        (postId && helperId ? buildConversationId(postId, helperId) : "");
+      let activeConvId = canReadAllForPost || isPersonMode
+        ? (queryConvId.startsWith("conv_") ? queryConvId : "") ||
+          (rawParamId.startsWith("conv_") ? rawParamId : "") ||
+          (postId && helperId ? buildConversationId(postId, helperId) : "")
+        : (postId && helperId ? buildConversationId(postId, helperId) : "");
 
       if (dbPool && isDbConnected && (activeConvId || queryConvId || rawParamId) && (!postId || !helperId)) {
         try {
@@ -9858,12 +10083,24 @@ async function startServer() {
             .catch(() => ({ rows: [] as any[] }));
           if (convLookup.rows.length > 0) {
             const cRow = convLookup.rows[0];
-            activeConvId = cRow.id;
-            if (!postId && cRow.post_id) postId = String(cRow.post_id).trim();
-            if (!posterId && cRow.poster_id) posterId = String(cRow.poster_id).trim();
-            if (!posterEmail && cRow.poster_email) posterEmail = String(cRow.poster_email).trim().toLowerCase();
-            if (cRow.helper_id) helperId = String(cRow.helper_id).trim();
-            if (cRow.helper_email) helperEmail = String(cRow.helper_email).trim().toLowerCase();
+            const cHelperId = String(cRow.helper_id || "").trim();
+            const cHelperEmail = String(cRow.helper_email || "").trim().toLowerCase();
+            const cPosterId = String(cRow.poster_id || "").trim();
+            const cPosterEmail = String(cRow.poster_email || "").trim().toLowerCase();
+            const callerInConv =
+              canReadAllForPost ||
+              (cHelperId && callerIdentities.has(cHelperId.toLowerCase())) ||
+              (cHelperEmail && callerIdentities.has(cHelperEmail)) ||
+              (cPosterId && callerIdentities.has(cPosterId.toLowerCase())) ||
+              (cPosterEmail && callerIdentities.has(cPosterEmail));
+            if (callerInConv) {
+              activeConvId = cRow.id;
+              if (!postId && cRow.post_id) postId = String(cRow.post_id).trim();
+              if (!posterId && cPosterId) posterId = cPosterId;
+              if (!posterEmail && cPosterEmail) posterEmail = cPosterEmail;
+              if (cHelperId) helperId = cHelperId;
+              if (cHelperEmail) helperEmail = cHelperEmail;
+            }
           }
         } catch {}
       }
@@ -10005,9 +10242,9 @@ async function startServer() {
             );
           }
 
-          // Fallback: ONLY for Post Owner (or un-scoped legacy read), load all messages for postId if 1-on-1 filter had 0 rows;
+          // Fallback: ONLY for Post Owner or Admin, load all messages for postId if 1-on-1 filter had 0 rows;
           // Non-owners stay strictly isolated to their own 1-on-1 messages.
-          if (!isPersonMode && (!result || result.rows.length === 0) && (postId || activeConvId) && (isCallerPostOwner || callerIdentities.size === 0)) {
+          if (!isPersonMode && (!result || result.rows.length === 0) && (postId || activeConvId) && canReadAllForPost) {
             const targetId = postId || activeConvId;
             const convPrefix = `conv_${targetId.toLowerCase()}__%`;
             result = await dbPool.query(
@@ -10076,11 +10313,11 @@ async function startServer() {
           }
 
           // Also merge any rows from `responses` table for this postId only if messages table had no rows
-          if (postId && mergedMap.size === 0) {
+          if (postId && mergedMap.size === 0 && (canReadAllForPost || callerIdentities.size > 0)) {
             const respRes = await dbPool
               .query(`SELECT * FROM responses WHERE post_id = $1 ORDER BY created_at ASC`, [postId])
               .catch(() => ({ rows: [] as any[] }));
-            const allowedNonOwnerSet = !isCallerPostOwner && callerIdentities.size > 0
+            const allowedNonOwnerSet = !canReadAllForPost
               ? new Set<string>([
                   ...Array.from(callerIdentities),
                   ...(helperId ? Array.from(buildServerIdentitySet(helperId, helperEmail)) : [])
@@ -10344,7 +10581,7 @@ async function startServer() {
               matchesConv =
                 (activeConvId && mConv.toLowerCase() === activeConvId.toLowerCase()) ||
                 (helperLower && (sId.toLowerCase() === helperLower || rId.toLowerCase() === helperLower)) ||
-                ((isCallerPostOwner || callerIdentities.size === 0) && postLower && (mPost.toLowerCase() === postLower || cKey.toLowerCase().includes(postLower)));
+                (canReadAllForPost && postLower && (mPost.toLowerCase() === postLower || cKey.toLowerCase().includes(postLower)));
             }
             if (!matchesConv) return;
 
@@ -10563,6 +10800,7 @@ async function startServer() {
         viewerIdentitySet.size > 0 &&
         Array.from(viewerIdentitySet).some((id) => ownerIds.has(id) || ownerEmails.has(id))
       );
+      const isCallerAdmin = isRequestAdmin(req);
 
       // Normalized key helper so conversations table and messages table rows for the same (postId, helperId) ALWAYS merge into one thread
       const getThreadKey = (pId: string, hId: string) => `${String(pId || "general").trim().toLowerCase()}__${ensureServerValidUUID(String(hId || "").trim().toLowerCase())}`;
@@ -11266,8 +11504,8 @@ async function startServer() {
       const rawList = Array.from(conversationsMap.values())
         .filter((c) => {
           if (!c) return false;
-          // For a specific postId, non-owners only see their own 1-on-1 conversation (never other helpers' replies)
-          if (postId && viewerIdentitySet.size > 0 && !isCallerPostOwner && !c.isViewerHelper && !c.isViewerPoster) {
+          // For a specific postId, non-owners (including guests) only see their own 1-on-1 conversation (never other helpers' replies)
+          if (postId && !isCallerPostOwner && !isCallerAdmin && !c.isViewerHelper && !c.isViewerPoster) {
             return false;
           }
           if (viewerDeleteState.deletedConvs.size > 0) {
@@ -19414,57 +19652,7 @@ Sitemap: https://locohelp.com/sitemap.xml
     return res.status(200).send(FALLBACK_ROBOTS_TXT);
   });
 
-  // Explicit Google Play Store Digital Asset Links (/.well-known/assetlinks.json) handler so Android TWA always verifies fullscreen mode
-  const ASSETLINKS_JSON_PAYLOAD = [
-    {
-      relation: [
-        "delegate_permission/common.handle_all_urls",
-        "delegate_permission/common.get_login_creds"
-      ],
-      target: {
-        namespace: "android_app",
-        package_name: "com.locohelp.app",
-        sha256_cert_fingerprints: [
-          "19:D9:2E:34:C7:64:E5:65:96:79:46:54:22:78:5B:1F:26:A1:10:97:30:48:D7:A3:21:59:7C:E5:16:7F:E1:8E",
-          "07:AD:CF:4F:96:AE:C3:86:0E:1F:20:31:89:AC:EC:D6:13:69:89:5E:03:D7:9E:F3:75:56:75:89:B4:F3:3B:BD"
-        ]
-      }
-    },
-    {
-      relation: [
-        "delegate_permission/common.handle_all_urls",
-        "delegate_permission/common.get_login_creds"
-      ],
-      target: {
-        namespace: "android_app",
-        package_name: "com.locohelp.twa",
-        sha256_cert_fingerprints: [
-          "19:D9:2E:34:C7:64:E5:65:96:79:46:54:22:78:5B:1F:26:A1:10:97:30:48:D7:A3:21:59:7C:E5:16:7F:E1:8E",
-          "07:AD:CF:4F:96:AE:C3:86:0E:1F:20:31:89:AC:EC:D6:13:69:89:5E:03:D7:9E:F3:75:56:75:89:B4:F3:3B:BD"
-        ]
-      }
-    },
-    {
-      relation: [
-        "delegate_permission/common.handle_all_urls",
-        "delegate_permission/common.get_login_creds"
-      ],
-      target: {
-        namespace: "android_app",
-        package_name: "app.locohelp.twa",
-        sha256_cert_fingerprints: [
-          "19:D9:2E:34:C7:64:E5:65:96:79:46:54:22:78:5B:1F:26:A1:10:97:30:48:D7:A3:21:59:7C:E5:16:7F:E1:8E",
-          "07:AD:CF:4F:96:AE:C3:86:0E:1F:20:31:89:AC:EC:D6:13:69:89:5E:03:D7:9E:F3:75:56:75:89:B4:F3:3B:BD"
-        ]
-      }
-    }
-  ];
-
-  app.get("/.well-known/assetlinks.json", (_req, res) => {
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-    return res.status(200).send(JSON.stringify(ASSETLINKS_JSON_PAYLOAD, null, 2));
-  });
+  // Note: /.well-known/assetlinks.json is served dynamically by the authoritative route registered above (reads PostgreSQL + saved config).
 
   app.get("/manifest.json", (_req, res) => {
     res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");

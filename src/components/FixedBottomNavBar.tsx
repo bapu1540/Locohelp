@@ -96,6 +96,54 @@ export default function FixedBottomNavBar({
   const [isDeletingPost, setIsDeletingPost] = useState(false);
   const [deleteToast, setDeleteToast] = useState<{ text: string; isError?: boolean } | null>(null);
   const [expiryTick, setExpiryTick] = useState(0);
+  const [seenLivePostIds, setSeenLivePostIds] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('locohelp_seen_live_post_ids_v1') || '[]');
+      return Array.isArray(parsed) ? parsed.map((x: any) => String(x)).filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const markLivePostsAsSeen = (ids: string[]) => {
+    const cleanIds = ids.map((id) => String(id || '').trim()).filter(Boolean);
+    if (cleanIds.length === 0) return;
+    setSeenLivePostIds((prev) => {
+      const existing = new Set(prev);
+      let changed = false;
+      const merged = [...prev];
+      for (const id of cleanIds) {
+        if (!existing.has(id)) {
+          existing.add(id);
+          merged.push(id);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      const trimmed = merged.slice(-300);
+      try {
+        localStorage.setItem('locohelp_seen_live_post_ids_v1', JSON.stringify(trimmed));
+      } catch {}
+      return trimmed;
+    });
+  };
+
+  useEffect(() => {
+    const syncSeenPosts = () => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem('locohelp_seen_live_post_ids_v1') || '[]');
+        if (Array.isArray(parsed)) {
+          setSeenLivePostIds(parsed.map((x: any) => String(x)).filter(Boolean));
+        }
+      } catch {}
+    };
+    window.addEventListener('locohelp_live_posts_seen', syncSeenPosts);
+    window.addEventListener('storage', syncSeenPosts);
+    return () => {
+      window.removeEventListener('locohelp_live_posts_seen', syncSeenPosts);
+      window.removeEventListener('storage', syncSeenPosts);
+    };
+  }, []);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -763,6 +811,23 @@ export default function FixedBottomNavBar({
       return bTime - aTime;
     });
 
+  const seenLivePostIdsSet = new Set(seenLivePostIds);
+  const unseenLivePostsCount = filteredLivePosts.filter((post: any) => {
+    const pid = String(post?.id || '').trim();
+    if (!pid) return false;
+    if (myOwnPostIdsSet.has(pid)) return false;
+    return !seenLivePostIdsSet.has(pid);
+  }).length;
+
+  useEffect(() => {
+    if ((activeBottomModal === 'posts' || activeBottomModal === 'bookings') && bookingsSubTab === 'live_posts') {
+      const idsToMark = filteredLivePosts.map((p: any) => String(p?.id || '').trim()).filter(Boolean);
+      if (idsToMark.length > 0) {
+        markLivePostsAsSeen(idsToMark);
+      }
+    }
+  }, [activeBottomModal, bookingsSubTab, filteredLivePosts.length, allLivePostsList]);
+
   const handleTriggerCreatePost = () => {
     setActiveBottomModal(null);
     if (currentScreen !== 'home') {
@@ -1149,19 +1214,24 @@ export default function FixedBottomNavBar({
                   ) : (
                     filteredLivePosts.map((post: any) => {
                       const isMine = myOwnPostIdsSet.has(String(post.id));
-                      const postRepliersList = Array.isArray(post.repliers) && post.repliers.length > 0
-                        ? post.repliers
-                        : Array.isArray(post.responses) && post.responses.length > 0
-                        ? post.responses
+                      const postRepliersList = isMine
+                        ? Array.isArray(post.repliers) && post.repliers.length > 0
+                          ? post.repliers
+                          : Array.isArray(post.responses) && post.responses.length > 0
+                          ? post.responses
+                          : []
                         : [];
-                      const respCount = Math.max(
-                        Number(post.responseCount || post.response_count || 0),
-                        postRepliersList.length
-                      );
+                      const respCount = isMine
+                        ? Math.max(
+                            Number(post.responseCount || post.response_count || 0),
+                            postRepliersList.length
+                          )
+                        : 0;
                       return (
                         <div
                           key={post.id}
                           onClick={() => {
+                            markLivePostsAsSeen([String(post.id)]);
                             setActiveBottomModal(null);
                             onOpenChat(post);
                           }}
@@ -1190,7 +1260,7 @@ export default function FixedBottomNavBar({
                                   {post.category}
                                 </span>
                               )}
-                              {respCount > 0 && (
+                              {isMine && respCount > 0 && (
                                 <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-black">
                                   💬 {respCount} {language === 'GU' ? 'જવાબ' : 'Replies'}
                                 </span>
@@ -1213,7 +1283,7 @@ export default function FixedBottomNavBar({
                             </div>
                           )}
 
-                          {postRepliersList.length > 0 && (
+                          {isMine && postRepliersList.length > 0 && (
                             <div className="p-2.5 rounded-xl bg-white/95 border border-emerald-200 space-y-1.5">
                               <p className="text-[10px] font-black text-emerald-800 flex items-center gap-1">
                                 <span>💬</span>
@@ -2420,6 +2490,8 @@ export default function FixedBottomNavBar({
             type="button"
             onClick={() => {
               setIsMoreMenuOpen(false);
+              setBookingsSubTab('live_posts');
+              markLivePostsAsSeen(filteredLivePosts.map((p: any) => String(p?.id || '').trim()));
               setActiveBottomModal('posts');
             }}
             style={{
@@ -2457,7 +2529,7 @@ export default function FixedBottomNavBar({
                   strokeWidth: 2.4
                 }}
               />
-              {filteredLivePosts.length > 0 && (
+              {unseenLivePostsCount > 0 && (
                 <span
                   style={{
                     position: 'absolute',
@@ -2478,7 +2550,7 @@ export default function FixedBottomNavBar({
                     border: '1.5px solid #ffffff'
                   }}
                 >
-                  {filteredLivePosts.length > 99 ? '99+' : filteredLivePosts.length}
+                  {unseenLivePostsCount > 99 ? '99+' : unseenLivePostsCount}
                 </span>
               )}
             </div>

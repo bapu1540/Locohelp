@@ -8,6 +8,8 @@
       "namespace": "android_app",
       "package_name": "com.locohelp.app",
       "sha256_cert_fingerprints": [
+        "B4:69:EC:D7:AE:D6:A9:02:FB:A7:F7:01:F5:7D:B7:A8:72:00:F1:5C:79:D1:A6:75:66:41:8A:C8:FD:9B:49:CD",
+        "2D:C3:82:75:9D:66:1B:15:6C:FF:43:E7:D4:A0:73:42:BB:42:38:0E:41:3C:30:D3:31:26:70:51:25:D2:31:2D",
         "19:D9:2E:34:C7:64:E5:65:96:79:46:54:22:78:5B:1F:26:A1:10:97:30:48:D7:A3:21:59:7C:E5:16:7F:E1:8E",
         "07:AD:CF:4F:96:AE:C3:86:0E:1F:20:31:89:AC:EC:D6:13:69:89:5E:03:D7:9E:F3:75:56:75:89:B4:F3:3B:BD"
       ]
@@ -22,6 +24,8 @@
       "namespace": "android_app",
       "package_name": "com.locohelp.twa",
       "sha256_cert_fingerprints": [
+        "B4:69:EC:D7:AE:D6:A9:02:FB:A7:F7:01:F5:7D:B7:A8:72:00:F1:5C:79:D1:A6:75:66:41:8A:C8:FD:9B:49:CD",
+        "2D:C3:82:75:9D:66:1B:15:6C:FF:43:E7:D4:A0:73:42:BB:42:38:0E:41:3C:30:D3:31:26:70:51:25:D2:31:2D",
         "19:D9:2E:34:C7:64:E5:65:96:79:46:54:22:78:5B:1F:26:A1:10:97:30:48:D7:A3:21:59:7C:E5:16:7F:E1:8E",
         "07:AD:CF:4F:96:AE:C3:86:0E:1F:20:31:89:AC:EC:D6:13:69:89:5E:03:D7:9E:F3:75:56:75:89:B4:F3:3B:BD"
       ]
@@ -36,6 +40,24 @@
       "namespace": "android_app",
       "package_name": "app.locohelp.twa",
       "sha256_cert_fingerprints": [
+        "B4:69:EC:D7:AE:D6:A9:02:FB:A7:F7:01:F5:7D:B7:A8:72:00:F1:5C:79:D1:A6:75:66:41:8A:C8:FD:9B:49:CD",
+        "2D:C3:82:75:9D:66:1B:15:6C:FF:43:E7:D4:A0:73:42:BB:42:38:0E:41:3C:30:D3:31:26:70:51:25:D2:31:2D",
+        "19:D9:2E:34:C7:64:E5:65:96:79:46:54:22:78:5B:1F:26:A1:10:97:30:48:D7:A3:21:59:7C:E5:16:7F:E1:8E",
+        "07:AD:CF:4F:96:AE:C3:86:0E:1F:20:31:89:AC:EC:D6:13:69:89:5E:03:D7:9E:F3:75:56:75:89:B4:F3:3B:BD"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.locohelp.www.twa",
+      "sha256_cert_fingerprints": [
+        "B4:69:EC:D7:AE:D6:A9:02:FB:A7:F7:01:F5:7D:B7:A8:72:00:F1:5C:79:D1:A6:75:66:41:8A:C8:FD:9B:49:CD",
+        "2D:C3:82:75:9D:66:1B:15:6C:FF:43:E7:D4:A0:73:42:BB:42:38:0E:41:3C:30:D3:31:26:70:51:25:D2:31:2D",
         "19:D9:2E:34:C7:64:E5:65:96:79:46:54:22:78:5B:1F:26:A1:10:97:30:48:D7:A3:21:59:7C:E5:16:7F:E1:8E",
         "07:AD:CF:4F:96:AE:C3:86:0E:1F:20:31:89:AC:EC:D6:13:69:89:5E:03:D7:9E:F3:75:56:75:89:B4:F3:3B:BD"
       ]

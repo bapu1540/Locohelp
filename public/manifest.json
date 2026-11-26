@@ -1,11 +1,12 @@
 {
+  "id": "/",
   "name": "LocoHelp — Local Help, Shops, Services & Jobs",
   "short_name": "LocoHelp",
   "description": "Apne aas-paas ke verified helpers, dukandar, emergency madad aur local jobs turant paayein.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["fullscreen", "standalone", "minimal-ui"],
+  "display_override": ["standalone", "fullscreen", "minimal-ui"],
   "orientation": "portrait",
   "background_color": "#ffffff",
   "theme_color": "#0066FF",

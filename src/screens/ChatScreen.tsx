@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Intent } from '../types';
 import { ArrowLeft, ShieldAlert, CheckCircle2, Send, MapPin, UserCheck, Paperclip, Navigation, Mic, Star, Sparkles, Trash2, Home, ShieldCheck, Check, Camera, Image as ImageIcon, X, Share2, Video, Phone, PhoneOff, MicOff, RefreshCw, AlertTriangle, MessageSquare, MoreVertical, Search } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { getCurrentUser, isMessageSentByUser } from '../auth';
+import { getCurrentUser, getUserIdentitySet, isMessageSentByUser } from '../auth';
 import { useLanguage, COMPLIANCE_REPORT_REASONS } from '../i18n';
 import UserProfileModal from './UserProfileModal';
 import LoginPromptModal from '../components/LoginPromptModal';
@@ -550,10 +550,10 @@ export default function ChatScreen({ intent, onIntentChange, onBack, onReport, i
     const isSameScope = Boolean(currentCacheScope && prevChatIdForMessagesRef.current === currentCacheScope);
     prevChatIdForMessagesRef.current = currentCacheScope;
 
-    // Seed from preloaded responses/repliers attached to currentIntent so replies show in 0ms
+    // Seed from preloaded responses/repliers ONLY for the Post Owner so other users never see others' replies
     const seededMap = new Map<string, any>();
-    const rawPreResponses = Array.isArray((currentIntent as any)?.responses) ? (currentIntent as any).responses : [];
-    const rawPreRepliers = Array.isArray((currentIntent as any)?.repliers) ? (currentIntent as any).repliers : [];
+    const rawPreResponses = isPostOwner && Array.isArray((currentIntent as any)?.responses) ? (currentIntent as any).responses : [];
+    const rawPreRepliers = isPostOwner && Array.isArray((currentIntent as any)?.repliers) ? (currentIntent as any).repliers : [];
     rawPreResponses.forEach((m: any) => {
       const mText = String(m?.text || m?.message || m?.content || '').trim();
       const sId = String(m?.senderId || m?.sender_id || m?.authorId || '').trim();
@@ -944,6 +944,16 @@ export default function ChatScreen({ intent, onIntentChange, onBack, onReport, i
         const incomingConvId = String(payload?.conversationId || (payload as any)?.conversation_id || '').trim();
         const incomingSenderId = String(payload?.response?.senderId || payload?.response?.sender_id || payload?.response?.authorId || '').trim().toLowerCase();
         const incomingSenderEmail = String(payload?.response?.senderEmail || payload?.response?.sender_email || '').trim().toLowerCase();
+        const incomingReceiverId = String(payload?.receiverId || payload?.response?.receiverId || payload?.response?.receiver_id || '').trim().toLowerCase();
+        const incomingHelperId = String(payload?.response?.helperId || payload?.response?.helper_id || payload?.helperId || (payload as any)?.helper_id || '').trim().toLowerCase();
+        const viewerIdentities = getUserIdentitySet(getCurrentUser());
+        const involvesCurrentViewer = Boolean(
+          (incomingConvId && activeConversationId && incomingConvId.toLowerCase() === activeConversationId.toLowerCase()) ||
+          (incomingHelperId && viewerIdentities.has(incomingHelperId)) ||
+          (incomingSenderId && viewerIdentities.has(incomingSenderId)) ||
+          (incomingSenderEmail && viewerIdentities.has(incomingSenderEmail)) ||
+          (incomingReceiverId && viewerIdentities.has(incomingReceiverId))
+        );
         const matchesMergedPerson =
           isPersonMergedChat &&
           (
@@ -954,7 +964,8 @@ export default function ChatScreen({ intent, onIntentChange, onBack, onReport, i
           );
         const matchesChat =
           matchesMergedPerson ||
-          (incomingPostId && incomingPostId === chatId) ||
+          (isPostOwner && incomingPostId && incomingPostId === chatId) ||
+          (!isPostOwner && incomingPostId && incomingPostId === chatId && involvesCurrentViewer) ||
           (incomingConvId && activeConversationId && incomingConvId.toLowerCase() === activeConversationId.toLowerCase());
 
         if (matchesChat) {
@@ -963,7 +974,11 @@ export default function ChatScreen({ intent, onIntentChange, onBack, onReport, i
           if (payload?.response && payload.response.id) {
             const msgObj = payload.response;
             const msgHelperId = String(msgObj.helperId || msgObj.helper_id || payload.helperId || '').trim();
-            if (isPersonMergedChat || !isPostOwner || !activeHelperId || !msgHelperId || msgHelperId.toLowerCase() === activeHelperId.toLowerCase()) {
+            const canInsertForOwner =
+              isPostOwner &&
+              (!activeHelperId || !msgHelperId || msgHelperId.toLowerCase() === activeHelperId.toLowerCase());
+            const canInsertForHelper = !isPostOwner && involvesCurrentViewer;
+            if (isPersonMergedChat || canInsertForOwner || canInsertForHelper) {
               mergeIncomingMessages([msgObj]);
               insertedDirectly = true;
             }
@@ -971,7 +986,7 @@ export default function ChatScreen({ intent, onIntentChange, onBack, onReport, i
           if (!isPersonMergedChat && isPostOwner && Array.isArray(payload?.repliers) && payload.repliers.length > 0) {
             setInboxConversations(normalizeAndDedupeConversations(payload.repliers));
           }
-          if (!insertedDirectly) {
+          if (!insertedDirectly && (isPostOwner || involvesCurrentViewer)) {
             syncChat(true);
           }
         }
