@@ -77,26 +77,10 @@ export function getAuthHeaders(): Record<string, string> {
     }
 
     const adminToken = sessionStorage.getItem('locohelp_admin_token') || localStorage.getItem('locohelp_admin_token');
-    const isAdminLoggedIn =
-      sessionStorage.getItem('locohelp_admin_logged_in') === 'true' ||
-      localStorage.getItem('locohelp_admin_logged_in') === 'true';
-    const savedAdminEmail =
-      sessionStorage.getItem('locohelp_admin_email') ||
-      localStorage.getItem('locohelp_admin_email') ||
-      'baalvarta@gmail.com';
     if (adminToken) {
       headers['x-admin-token'] = adminToken;
       if (!headers['Authorization']) {
         headers['Authorization'] = `Bearer ${adminToken}`;
-      }
-    }
-    if (isAdminLoggedIn || adminToken) {
-      headers['x-admin-email'] = savedAdminEmail;
-      if (!headers['x-user-id']) {
-        headers['x-user-id'] = 'master_admin';
-      }
-      if (!headers['x-user-email']) {
-        headers['x-user-email'] = savedAdminEmail;
       }
     }
   } catch (e) {}
@@ -1226,34 +1210,38 @@ export async function fetchLiveAds(): Promise<any[]> {
  */
 export async function createAdOnServer(ad: any): Promise<any> {
   const cleanAd = sanitizePayload(ad);
+
+  const res = await fetch(`/api/ads?_t=${Date.now()}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-cache',
+      ...getAuthHeaders()
+    },
+    body: JSON.stringify(cleanAd)
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(
+      errData?.error ||
+        `જાહેરાત સબમિટ કરવામાં ભૂલ આવી (${res.status}). કૃપા કરીને ફરી પ્રયાસ કરો.`
+    );
+  }
+
+  const saved = await res.json();
   try {
-    const stored = localStorage.getItem('locohelp_ad_banners');
-    const existing = stored ? JSON.parse(stored) : [];
-    const updated = [cleanAd, ...existing.filter((a: any) => a && a.id !== cleanAd.id)];
-    localStorage.setItem('locohelp_ad_banners', JSON.stringify(updated));
-    window.dispatchEvent(new Event('storage'));
+    if (saved && (saved.isActive === true || saved.status === 'active' || saved.status === 'approved')) {
+      const stored = localStorage.getItem('locohelp_ad_banners');
+      const existing = stored ? JSON.parse(stored) : [];
+      const updated = [saved, ...existing.filter((a: any) => a && a.id !== saved.id)];
+      localStorage.setItem('locohelp_ad_banners', JSON.stringify(updated));
+      window.dispatchEvent(new Event('storage'));
+    }
     window.dispatchEvent(new Event('locohelp_ads_updated'));
   } catch (e) {}
 
-  try {
-    const res = await fetch(`/api/ads?_t=${Date.now()}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-cache',
-        ...getAuthHeaders()
-      },
-      body: JSON.stringify(cleanAd)
-    });
-    if (res.ok) {
-      const saved = await res.json();
-      window.dispatchEvent(new Event('locohelp_ads_updated'));
-      return saved;
-    }
-  } catch (err) {
-    console.warn("Failed to save ad to server (offline mode):", err);
-  }
-  return cleanAd;
+  return saved;
 }
 
 /**
@@ -2706,9 +2694,34 @@ function ensureSharedEventSource() {
   }
 }
 
+export function refreshRealtimeStreamAuth() {
+  if (streamSubscribers.size > 0) {
+    ensureSharedEventSource();
+  }
+}
+
 if (typeof window !== 'undefined') {
-  window.addEventListener('storage', () => {
+  const triggerStreamSync = () => {
     if (streamSubscribers.size > 0) {
+      ensureSharedEventSource();
+    }
+  };
+  window.addEventListener('storage', triggerStreamSync);
+  window.addEventListener('locohelp_auth_changed', triggerStreamSync);
+  window.addEventListener('locohelp_profile_updated', triggerStreamSync);
+  window.addEventListener('online', () => {
+    if (streamSubscribers.size > 0 && (!sharedEventSource || sharedEventSource.readyState === EventSource.CLOSED)) {
+      sharedEventSource = null;
+      sharedEventSourceTokenKey = '';
+      ensureSharedEventSource();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && streamSubscribers.size > 0) {
+      if (!sharedEventSource || sharedEventSource.readyState === EventSource.CLOSED) {
+        sharedEventSource = null;
+        sharedEventSourceTokenKey = '';
+      }
       ensureSharedEventSource();
     }
   });

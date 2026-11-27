@@ -92,6 +92,7 @@ export default function RegisterShopModal({ isOpen, onClose, onSuccess, initialT
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [shopPhotos, setShopPhotos] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [editingShopId, setEditingShopId] = useState<string | null>(null);
   const [hpWebsiteUrl, setHpWebsiteUrl] = useState('');
@@ -311,51 +312,69 @@ export default function RegisterShopModal({ isOpen, onClose, onSuccess, initialT
       createdAt: existingEditingShop?.createdAt || new Date().toISOString()
     };
 
+    setSubmitError(null);
     try {
-      const existingStr = localStorage.getItem('locohelp_registered_shops');
-      const existingShops: RegisteredShop[] = existingStr ? JSON.parse(existingStr) : [];
-      const updatedShops = [newShop, ...existingShops.filter(s => s && s.id && s.id !== shopId && !String(s.id).startsWith('sample_shop_'))];
-      localStorage.setItem('locohelp_registered_shops', JSON.stringify(updatedShops));
-      localStorage.setItem('locohelp_my_business_profile', JSON.stringify(newShop));
-    } catch (e) {}
+      const savedServerShop = await saveShop(
+        {
+          ...newShop,
+          isPhonePublic,
+          website_url_hp: hpWebsiteUrl,
+          visitingCardUrl: primaryPhoto || '',
+          watermarkedSelfieUrl: idDocumentWatermarked || '',
+          rawSelfieUrl: adminCleanSelfie || idDocumentWatermarked || '',
+          idDocumentWatermarked: adminCleanSelfie || idDocumentWatermarked || ''
+        },
+        { throwOnError: true }
+      );
 
-    try {
-      await saveShop({
+      const finalShop: RegisteredShop = {
         ...newShop,
-        isPhonePublic,
-        website_url_hp: hpWebsiteUrl,
-        visitingCardUrl: primaryPhoto || '',
-        watermarkedSelfieUrl: idDocumentWatermarked || '',
-        rawSelfieUrl: adminCleanSelfie || idDocumentWatermarked || '',
-        idDocumentWatermarked: adminCleanSelfie || idDocumentWatermarked || ''
-      });
-    } catch (err) {
-      console.warn("Shop backend save notice:", err);
-    }
+        ...(savedServerShop && typeof savedServerShop === 'object' ? savedServerShop : {}),
+        id: savedServerShop?.id || shopId,
+      };
 
-    setIsSubmitting(false);
-    setEditingShopId(null);
+      try {
+        const existingStr = localStorage.getItem('locohelp_registered_shops');
+        const existingShops: RegisteredShop[] = existingStr ? JSON.parse(existingStr) : [];
+        const updatedShops = [finalShop, ...existingShops.filter(s => s && s.id && s.id !== finalShop.id && !String(s.id).startsWith('sample_shop_'))];
+        localStorage.setItem('locohelp_registered_shops', JSON.stringify(updatedShops));
+        localStorage.setItem('locohelp_my_business_profile', JSON.stringify(finalShop));
+      } catch (e) {}
 
-    setShopName('');
-    setTimings('9:00 AM - 9:00 PM');
-    setAddress('');
-    setDescription('');
-    setPhotoUrl(null);
-    setShopPhotos([]);
-    setIdDocumentWatermarked(null);
-    setRawSelfieUrl(null);
+      setEditingShopId(null);
 
-    setPendingNotice(
-      tr(
-        '⏳ Your Business Registration has been submitted to the Admin Panel for approval! Once approved by Admin, it will be live in the public directory.',
-        '⏳ आपका बिज़नेस रजिस्ट्रेशन एडमिन अप्रूवल के लिए भेज दिया गया है! एडमिन द्वारा अप्रूव करते ही यह पब्लिक डायरेक्टरी में लाइव हो जाएगा।',
-        '⏳ તમારું બિઝનેસ રજિસ્ટ્રેશન એડમિન મંજૂરી માટે મોકલાઈ ગયું છે! એડમિન દ્વારા મંજૂર થતાં જ તે પબ્લિક ડિરેક્ટરીમાં લાઈવ થઈ જશે.'
-      )
-    );
-    setActiveTab('registered');
+      setShopName('');
+      setTimings('9:00 AM - 9:00 PM');
+      setAddress('');
+      setDescription('');
+      setPhotoUrl(null);
+      setShopPhotos([]);
+      setIdDocumentWatermarked(null);
+      setRawSelfieUrl(null);
 
-    if (onSuccess) {
-      onSuccess(newShop);
+      setPendingNotice(
+        tr(
+          '⏳ Your Business Registration has been submitted to the Admin Panel for approval! Once approved by Admin, it will be live in the public directory.',
+          '⏳ आपका बिज़नेस रजिस्ट्रेशन एडमिन अप्रूवल के लिए भेज दिया गया है! एडमिन द्वारा अप्रूव करते ही यह पब्लिक डायरेक्टरी में लाइव हो जाएगा।',
+          '⏳ તમારું બિઝનેસ રજિસ્ટ્રેશન એડમિન મંજૂરી માટે મોકલાઈ ગયું છે! એડમિન દ્વારા મંજૂર થતાં જ તે પબ્લિક ડિરેક્ટરીમાં લાઈવ થઈ જશે.'
+        )
+      );
+      setActiveTab('registered');
+
+      if (onSuccess) {
+        onSuccess(finalShop);
+      }
+    } catch (err: any) {
+      setSubmitError(
+        err?.message ||
+          tr(
+            'Could not save your Business Registration on server. Please check your connection and try again.',
+            'आपका बिज़नेस रजिस्ट्रेशन सर्वर पर सेव नहीं हो सका। कृपया इंटरनेट चेक करें और फिर से प्रयास करें।',
+            'તમારું બિઝનેસ રજિસ્ટ્રેશન સર્વર પર સેવ થઈ શક્યું નથી. કૃપા કરીને ઈન્ટરનેટ ચેક કરો અને ફરી પ્રયાસ કરો.'
+          )
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -827,6 +846,13 @@ export default function RegisterShopModal({ isOpen, onClose, onSuccess, initialT
                   </div>
                 )}
               </div>
+
+              {submitError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-extrabold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                  <span>{submitError}</span>
+                </div>
+              )}
 
               <div className="flex gap-2 pt-2 pb-12">
                 <button

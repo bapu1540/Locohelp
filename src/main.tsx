@@ -31,6 +31,11 @@ if (rootElement) {
         </ErrorBoundary>
       </StrictMode>
     );
+    requestAnimationFrame(() => {
+      try {
+        (window as any).__dismissLocoSplash?.();
+      } catch {}
+    });
   } catch (err) {
     console.error("LocoHelp Root Mount Exception:", err);
     rootElement.innerHTML = `

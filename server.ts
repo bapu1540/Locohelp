@@ -1637,63 +1637,69 @@ interface OtpRecord {
 }
 const otpStore = new Map<string, OtpRecord>();
 
-function extractRequestUser(req: express.Request): { uid: string; email: string; phone?: string; name?: string; isAdmin?: boolean } | null {
+function extractVerifiedTokenUser(req: express.Request): { uid: string; email: string; phone?: string; name?: string; isAdmin?: boolean } | null {
   try {
-    let token = "";
+    const candidateTokens: string[] = [];
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith("Bearer ")) {
-      token = authHeader.substring(7).trim();
-    } else if (req.headers["x-auth-token"]) {
-      token = String(req.headers["x-auth-token"]).trim();
-    } else if (req.headers["x-admin-token"]) {
-      token = String(req.headers["x-admin-token"]).trim();
-    } else if (req.headers.cookie) {
+      candidateTokens.push(authHeader.substring(7).trim());
+    }
+    if (req.headers["x-auth-token"]) {
+      candidateTokens.push(String(req.headers["x-auth-token"]).trim());
+    }
+    if (req.headers["x-admin-token"]) {
+      candidateTokens.push(String(req.headers["x-admin-token"]).trim());
+    }
+    if (req.headers.cookie) {
       const match = req.headers.cookie.match(/locohelp_token=([^;]+)/);
-      if (match) token = match[1].trim();
+      if (match && match[1]) candidateTokens.push(match[1].trim());
     }
 
-    if (token) {
+    for (const token of candidateTokens) {
+      if (!token) continue;
       const decoded = verifySessionToken(token);
       if (decoded && (decoded.uid || decoded.email)) {
         const emailLower = String(decoded.email || "").trim().toLowerCase();
+        const uidStr = String(decoded.uid || emailLower).trim();
+        if (!uidStr || uidStr === "guest" || uidStr === "guest_user") continue;
         return {
-          uid: String(decoded.uid || emailLower),
+          uid: uidStr,
           email: emailLower,
           phone: decoded.phone ? String(decoded.phone).trim() : undefined,
-          name: decoded.name,
+          name: decoded.name ? String(decoded.name).trim() : undefined,
           isAdmin: Boolean(decoded.role === "admin" && AUTHORIZED_ADMIN_EMAILS.has(emailLower))
         };
       }
     }
+  } catch {}
+  return null;
+}
 
-    // Fallback to verified client session headers when user is logged in locally
+function extractRequestUser(req: express.Request): { uid: string; email: string; phone?: string; name?: string; isAdmin?: boolean } | null {
+  try {
+    const verifiedUser = extractVerifiedTokenUser(req);
+    if (verifiedUser) {
+      return verifiedUser;
+    }
+
+    // Legacy fallback for non-private routes only — NEVER grants admin privileges without a verified JWT
     const headerUid = String(req.headers["x-user-id"] || "").trim();
     const headerEmail = String(req.headers["x-user-email"] || "").trim().toLowerCase();
     const headerPhone = String(req.headers["x-user-phone"] || "").trim();
-    const adminEmailHeader = String(req.headers["x-admin-email"] || "").trim().toLowerCase();
-    if (adminEmailHeader && AUTHORIZED_ADMIN_EMAILS.has(adminEmailHeader)) {
-      return {
-        uid: headerUid || "master_admin",
-        email: adminEmailHeader,
-        phone: headerPhone || undefined,
-        name: "Admin",
-        isAdmin: true
-      };
-    }
-    if (headerUid && headerUid !== "guest" && headerUid !== "guest_user") {
+    if (headerUid && headerUid !== "guest" && headerUid !== "guest_user" && headerUid !== "master_admin") {
       return {
         uid: headerUid,
         email: headerEmail,
         phone: headerPhone || (headerUid.startsWith("phone_") ? headerUid.replace("phone_", "") : undefined),
-        isAdmin: Boolean(headerEmail && AUTHORIZED_ADMIN_EMAILS.has(headerEmail))
+        isAdmin: false
       };
     }
     if (headerEmail) {
       return {
-        uid: headerUid || headerEmail,
+        uid: headerUid && headerUid !== "master_admin" ? headerUid : headerEmail,
         email: headerEmail,
         phone: headerPhone || undefined,
-        isAdmin: Boolean(AUTHORIZED_ADMIN_EMAILS.has(headerEmail))
+        isAdmin: false
       };
     }
 
@@ -1703,7 +1709,7 @@ function extractRequestUser(req: express.Request): { uid: string; email: string;
       const bodyUid = String(b.userId || b.uid || b.owner_id || b.authorId || b.id || "").trim();
       const bodyEmail = String(b.email || b.ownerEmail || b.userEmail || b.authorEmail || "").trim().toLowerCase();
       const bodyPhone = String(b.phone || b.whatsapp || b.userPhone || "").trim();
-      if (bodyUid && bodyUid !== "guest" && bodyUid !== "guest_user") {
+      if (bodyUid && bodyUid !== "guest" && bodyUid !== "guest_user" && bodyUid !== "master_admin") {
         return {
           uid: bodyUid,
           email: bodyEmail,
@@ -1735,23 +1741,23 @@ const extractUserFromRequest = extractRequestUser;
 
 function isRequestAdmin(req: express.Request): boolean {
   try {
+    const candidateTokens: string[] = [];
     const adminToken = String(req.headers["x-admin-token"] || "").trim();
-    if (adminToken) {
-      const decoded = verifySessionToken(adminToken);
-      if (decoded && decoded.role === "admin" && AUTHORIZED_ADMIN_EMAILS.has(String(decoded.email || "").toLowerCase())) {
-        return true;
-      }
-    }
+    if (adminToken) candidateTokens.push(adminToken);
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith("Bearer ")) {
-      const decoded = verifySessionToken(authHeader.substring(7).trim());
+      candidateTokens.push(authHeader.substring(7).trim());
+    }
+    if (req.headers.cookie) {
+      const match = req.headers.cookie.match(/locohelp_token=([^;]+)/);
+      if (match && match[1]) candidateTokens.push(match[1].trim());
+    }
+    for (const token of candidateTokens) {
+      if (!token) continue;
+      const decoded = verifySessionToken(token);
       if (decoded && decoded.role === "admin" && AUTHORIZED_ADMIN_EMAILS.has(String(decoded.email || "").toLowerCase())) {
         return true;
       }
-    }
-    const adminEmail = String(req.headers["x-admin-email"] || "").trim().toLowerCase();
-    if (adminEmail && AUTHORIZED_ADMIN_EMAILS.has(adminEmail)) {
-      return true;
     }
   } catch {}
   return false;
@@ -3034,6 +3040,18 @@ async function initPostgresTables(pool: pg.Pool): Promise<string[]> {
   await execSafeDDL(pool, `ALTER TABLE security_audit_logs ADD COLUMN IF NOT EXISTS user_agent TEXT`, "security_audit_logs.user_agent");
   await execSafeDDL(pool, `ALTER TABLE security_audit_logs ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()`, "security_audit_logs.created_at");
   await execSafeDDL(pool, `CREATE INDEX IF NOT EXISTS idx_security_audit_user_created ON security_audit_logs (user_id, created_at DESC)`, "idx_security_audit_user_created");
+
+  // 2b. "user_favorites" table (Per-user persisted Favorites / પસંદીદા synced across devices)
+  await execSafeDDL(
+    pool,
+    `CREATE TABLE IF NOT EXISTS user_favorites (
+      user_key TEXT PRIMARY KEY,
+      favorite_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+      favorite_items JSONB NOT NULL DEFAULT '[]'::jsonb,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    "CREATE TABLE user_favorites"
+  );
 
   // 3. Legal Consent, Soft Delete (180-Day Retention), and Auto-Flagging Columns across User & Content Tables
   await execSafeDDL(pool, `ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted BOOLEAN DEFAULT false`, "users.terms_accepted");
@@ -5386,6 +5404,157 @@ async function startServer() {
   app.post("/api/profiles", requireAuth, saveUserProfileHandler);
   app.post("/api/user", requireAuth, saveUserProfileHandler);
   app.post("/api/user/profile", requireAuth, saveUserProfileHandler);
+
+  // Per-User Persisted Favorites ("પસંદીદા") Endpoints (strictly scoped to authenticated user)
+  const memoryUserFavorites = new Map<string, { ids: string[]; items: any[]; updatedAt: string }>();
+
+  const resolveFavoritesUserKey = (req: express.Request): string => {
+    const reqUser = (req as any).user || {};
+    const uid = sanitizeServerText(reqUser.uid || reqUser.id || "", 160).trim();
+    if (uid) return uid;
+    const email = sanitizeServerText(reqUser.email || "", 160).trim().toLowerCase();
+    if (email) return `email_${email}`;
+    const phone = normalizePhoneDigitsServer(reqUser.phone || "");
+    if (phone) return `phone_${phone}`;
+    return "";
+  };
+
+  const sanitizeFavoriteItemServer = (raw: any): Record<string, any> | null => {
+    if (!raw || typeof raw !== "object") return null;
+    const id = sanitizeServerText(raw.id || "", 150).trim();
+    if (!id) return null;
+    const safeUrl = (val: any): string => {
+      const s = String(val || "").trim();
+      if (!s) return "";
+      if (s.length > 220000) return "";
+      if (
+        s.startsWith("https://") ||
+        s.startsWith("http://") ||
+        s.startsWith("/") ||
+        s.startsWith("data:image/")
+      ) {
+        return s;
+      }
+      return "";
+    };
+    return {
+      id,
+      nameGu: sanitizeServerText(raw.nameGu || raw.nameEn || "", 160),
+      nameHi: sanitizeServerText(raw.nameHi || raw.nameEn || "", 160),
+      nameEn: sanitizeServerText(raw.nameEn || raw.nameGu || "", 160),
+      roleGu: sanitizeServerText(raw.roleGu || raw.roleEn || "", 160),
+      roleHi: sanitizeServerText(raw.roleHi || raw.roleEn || "", 160),
+      roleEn: sanitizeServerText(raw.roleEn || raw.roleGu || "", 160),
+      categoryId: sanitizeServerText(raw.categoryId || "other", 100),
+      categoryKey: sanitizeServerText(raw.categoryKey || "other", 100),
+      rating: sanitizeServerText(raw.rating || "New", 20),
+      reviews: Number.isFinite(Number(raw.reviews)) ? Math.max(0, Math.min(100000, Number(raw.reviews))) : 0,
+      distance: sanitizeServerText(raw.distance || "0.5 km", 40),
+      avatar: sanitizeServerText(raw.avatar || "", 16),
+      avatarUrl: safeUrl(raw.avatarUrl),
+      phone: sanitizeServerText(raw.phone || "", 30),
+      areaGu: sanitizeServerText(raw.areaGu || raw.areaEn || "", 180),
+      areaHi: sanitizeServerText(raw.areaHi || raw.areaEn || "", 180),
+      areaEn: sanitizeServerText(raw.areaEn || raw.areaGu || "", 180),
+      experienceGu: sanitizeServerText(raw.experienceGu || raw.experienceEn || "", 80),
+      experienceHi: sanitizeServerText(raw.experienceHi || raw.experienceEn || "", 80),
+      experienceEn: sanitizeServerText(raw.experienceEn || raw.experienceGu || "", 80),
+      aboutGu: sanitizeServerText(raw.aboutGu || raw.aboutEn || "", 400),
+      aboutHi: sanitizeServerText(raw.aboutHi || raw.aboutEn || "", 400),
+      aboutEn: sanitizeServerText(raw.aboutEn || raw.aboutGu || "", 400),
+      userId: sanitizeServerText(raw.userId || "", 150),
+      email: sanitizeServerText(raw.email || "", 160),
+      isVerified: Boolean(raw.isVerified),
+      isPhonePublic: Boolean(raw.isPhonePublic),
+      visitingCardUrl: safeUrl(raw.visitingCardUrl),
+      workPhotoUrl: safeUrl(raw.workPhotoUrl),
+    };
+  };
+
+  app.get("/api/favorites", requireAuth, async (req, res) => {
+    try {
+      const userKey = resolveFavoritesUserKey(req);
+      if (!userKey) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+      if (dbPool && isDbConnected) {
+        try {
+          const result = await dbPool.query(
+            `SELECT favorite_ids, favorite_items, updated_at FROM user_favorites WHERE user_key = $1 LIMIT 1`,
+            [userKey]
+          );
+          if (result.rows.length > 0) {
+            const row = result.rows[0];
+            const ids = Array.isArray(row.favorite_ids) ? row.favorite_ids : [];
+            const items = Array.isArray(row.favorite_items) ? row.favorite_items : [];
+            return res.json({ ids, items, updatedAt: row.updated_at || null });
+          }
+          return res.json({ ids: [], items: [], updatedAt: null });
+        } catch (dbErr: any) {
+          console.warn("[GET /api/favorites] DB read fallback:", dbErr?.message || dbErr);
+        }
+      }
+      const mem = memoryUserFavorites.get(userKey);
+      return res.json(mem || { ids: [], items: [], updatedAt: null });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || "Failed to load favorites" });
+    }
+  });
+
+  app.put("/api/favorites", requireAuth, async (req, res) => {
+    try {
+      const userKey = resolveFavoritesUserKey(req);
+      if (!userKey) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+      const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+      const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+
+      const cleanIds: string[] = Array.from(
+        new Set(
+          rawIds
+            .slice(0, 200)
+            .map((x: any) => sanitizeServerText(String(x || ""), 150).trim())
+            .filter(Boolean)
+        )
+      );
+      const idSet = new Set(cleanIds);
+
+      const cleanItemsMap = new Map<string, Record<string, any>>();
+      for (const rawItem of rawItems.slice(0, 200)) {
+        const sanitized = sanitizeFavoriteItemServer(rawItem);
+        if (sanitized && idSet.has(sanitized.id)) {
+          cleanItemsMap.set(sanitized.id, sanitized);
+        }
+      }
+      const cleanItems = Array.from(cleanItemsMap.values());
+      const nowIso = new Date().toISOString();
+
+      memoryUserFavorites.set(userKey, { ids: cleanIds, items: cleanItems, updatedAt: nowIso });
+
+      if (dbPool && isDbConnected) {
+        try {
+          await dbPool.query(
+            `INSERT INTO user_favorites (user_key, favorite_ids, favorite_items, updated_at)
+             VALUES ($1, $2::jsonb, $3::jsonb, NOW())
+             ON CONFLICT (user_key)
+             DO UPDATE SET
+               favorite_ids = EXCLUDED.favorite_ids,
+               favorite_items = EXCLUDED.favorite_items,
+               updated_at = NOW()`,
+            [userKey, JSON.stringify(cleanIds), JSON.stringify(cleanItems)]
+          );
+        } catch (dbErr: any) {
+          console.warn("[PUT /api/favorites] DB write error:", dbErr?.message || dbErr);
+          return res.status(500).json({ error: "Failed to save favorites in database" });
+        }
+      }
+
+      return res.json({ ok: true, ids: cleanIds, items: cleanItems, updatedAt: nowIso });
+    } catch (e: any) {
+      return res.status(500).json({ error: e?.message || "Failed to save favorites" });
+    }
+  });
 
   // Dedicated Signup Endpoint - Inserts directly into PostgreSQL users, "user", and profiles tables
   const signupHandler = async (req: express.Request, res: express.Response) => {
@@ -10085,12 +10254,26 @@ async function startServer() {
       res.setHeader("Pragma", "no-cache");
       res.setHeader("Expires", "0");
 
-      const caller = extractRequestUser(req);
+      const verifiedCaller = extractVerifiedTokenUser(req);
+      const isCallerAdmin = isRequestAdmin(req);
+      if (!verifiedCaller && !isCallerAdmin) {
+        return res.status(401).json({
+          error: "Authentication required to access private messages.",
+          code: "UNAUTHORIZED"
+        });
+      }
+
       const rawParamId = String(req.params.id || "").trim();
       const queryConvId = String(req.query?.conversationId || req.query?.conversation_id || "").trim();
       const queryPostId = String(req.query?.postId || req.query?.post_id || req.query?.intentId || req.query?.intent_id || "").trim();
-      const userId = String(req.query?.userId || req.query?.user_id || caller?.uid || "").trim();
-      const userEmail = String(req.query?.userEmail || req.query?.user_email || caller?.email || "").trim().toLowerCase();
+      // Derive caller identity strictly from the verified JWT session (never allow query-param impersonation)
+      const userId = isCallerAdmin
+        ? String(req.query?.userId || req.query?.user_id || verifiedCaller?.uid || "master_admin").trim()
+        : String(verifiedCaller?.uid || "").trim();
+      const userEmail = isCallerAdmin
+        ? String(req.query?.userEmail || req.query?.user_email || verifiedCaller?.email || "").trim().toLowerCase()
+        : String(verifiedCaller?.email || "").trim().toLowerCase();
+      const userPhone = normalizePhoneDigitsServer(String(verifiedCaller?.phone || ""));
       const queryHelperId = String(
         req.query?.helperId || req.query?.helper_id || req.query?.otherUserId || req.query?.other_user_id || ""
       ).trim();
@@ -10123,20 +10306,29 @@ async function startServer() {
       let posterId = ownerInfo.posterId;
       let posterEmail = ownerInfo.posterEmail;
 
+      const baseCallerSet = buildServerIdentitySet(userId, userEmail);
+      if (userPhone) {
+        baseCallerSet.add(userPhone);
+        baseCallerSet.add(`phone_${userPhone}`);
+        baseCallerSet.add(`${userPhone}@phone.locohelp.com`);
+      }
+
       const [posterIdentities, callerIdentities, peerIdentities] = await Promise.all([
         expandIdentitySetFromDb(buildServerIdentitySet(posterId, posterEmail)),
-        expandIdentitySetFromDb(buildServerIdentitySet(userId, userEmail)),
+        expandIdentitySetFromDb(baseCallerSet),
         isPersonMode
           ? expandIdentitySetFromDb(buildServerIdentitySet(queryPeerId, queryPeerEmail))
           : Promise.resolve(new Set<string>())
       ]);
       const isCallerPostOwner = Array.from(callerIdentities).some((id) => posterIdentities.has(id));
-      const isCallerAdmin = isRequestAdmin(req);
       const canReadAllForPost = isCallerPostOwner || isCallerAdmin;
 
       // Guests / unauthenticated callers cannot read private post replies or 1-on-1 messages
       if (!canReadAllForPost && callerIdentities.size === 0) {
-        return res.json([]);
+        return res.status(401).json({
+          error: "Authentication required to access private messages.",
+          code: "UNAUTHORIZED"
+        });
       }
 
       // Authoritative helperId: prefer parsed conv_ ID or explicit queryHelperId (as long as it's not the poster's own ID)
@@ -10856,10 +11048,27 @@ async function startServer() {
     try {
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
       const postId = String(req.params.id || req.query.postId || req.query.post_id || req.query.intentId || "").trim();
-      const caller = extractRequestUser(req);
-      const userIdParam = String(req.query.userId || req.query.user_id || req.query.ownerId || req.query.owner_id || req.headers["x-user-id"] || caller?.uid || "").trim();
-      const userEmailParam = String(req.query.userEmail || req.query.ownerEmail || req.query.owner_email || req.headers["x-user-email"] || caller?.email || "").trim().toLowerCase();
-      const userPhoneParam = normalizePhoneDigitsServer(String(req.query.userPhone || req.headers["x-user-phone"] || caller?.phone || ""));
+      const verifiedCaller = extractVerifiedTokenUser(req);
+      const isCallerAdmin = isRequestAdmin(req);
+      if (!verifiedCaller && !isCallerAdmin) {
+        return res.status(401).json({
+          error: "Authentication required to access conversations.",
+          code: "UNAUTHORIZED"
+        });
+      }
+
+      // Derive viewer identity strictly from verified JWT token (never trust spoofable query params or x-user-* headers)
+      const userIdParam = isCallerAdmin
+        ? String(req.query.userId || req.query.user_id || req.query.ownerId || req.query.owner_id || verifiedCaller?.uid || "master_admin").trim()
+        : String(verifiedCaller?.uid || "").trim();
+      const userEmailParam = isCallerAdmin
+        ? String(req.query.userEmail || req.query.ownerEmail || req.query.owner_email || verifiedCaller?.email || "").trim().toLowerCase()
+        : String(verifiedCaller?.email || "").trim().toLowerCase();
+      const userPhoneParam = normalizePhoneDigitsServer(
+        isCallerAdmin
+          ? String(req.query.userPhone || verifiedCaller?.phone || "")
+          : String(verifiedCaller?.phone || "")
+      );
 
       const baseViewerSet = buildServerIdentitySet(userIdParam, userEmailParam);
       if (userPhoneParam) {
@@ -10895,7 +11104,6 @@ async function startServer() {
         viewerIdentitySet.size > 0 &&
         Array.from(viewerIdentitySet).some((id) => ownerIds.has(id) || ownerEmails.has(id))
       );
-      const isCallerAdmin = isRequestAdmin(req);
 
       // Normalized key helper so conversations table and messages table rows for the same (postId, helperId) ALWAYS merge into one thread
       const getThreadKey = (pId: string, hId: string) => `${String(pId || "general").trim().toLowerCase()}__${ensureServerValidUUID(String(hId || "").trim().toLowerCase())}`;
@@ -11845,14 +12053,18 @@ async function startServer() {
   app.post("/api/intents/:id/mark-read", async (req: express.Request, res: express.Response) => {
     try {
       const intentId = String(req.params.id || "").trim();
-      const caller = extractRequestUser(req);
-      const { senderId, helperId, conversationId, userId, userEmail, userPhone, markAllForUser, mergedConvIds } = req.body || {};
+      const verifiedCaller = extractVerifiedTokenUser(req);
+      const isCallerAdmin = isRequestAdmin(req);
+      if (!verifiedCaller && !isCallerAdmin) {
+        return res.status(401).json({ error: "Authentication required", code: "UNAUTHORIZED" });
+      }
+      const { senderId, helperId, conversationId, markAllForUser, mergedConvIds } = req.body || {};
       const extraMergedConvIds: string[] = Array.isArray(mergedConvIds)
         ? mergedConvIds.map((c: any) => String(c || "").trim().toLowerCase()).filter(Boolean)
         : [];
-      const viewerId = String(userId || caller?.uid || "").trim();
-      const viewerEmail = String(userEmail || caller?.email || "").trim().toLowerCase();
-      const viewerPhone = normalizePhoneDigitsServer(String(userPhone || caller?.phone || ""));
+      const viewerId = String(verifiedCaller?.uid || "").trim();
+      const viewerEmail = String(verifiedCaller?.email || "").trim().toLowerCase();
+      const viewerPhone = normalizePhoneDigitsServer(String(verifiedCaller?.phone || ""));
       const baseViewerSet = buildServerIdentitySet(viewerId, viewerEmail);
       if (viewerPhone) {
         baseViewerSet.add(viewerPhone);
@@ -11868,8 +12080,8 @@ async function startServer() {
       const peerArr = Array.from(peerSet);
       const allParticipantIds = Array.from(new Set([...peerArr, ...viewerArr]));
 
-      if (dbPool && isDbConnected) {
-        if (markAllForUser && viewerArr.length > 0) {
+      if (dbPool && isDbConnected && viewerArr.length > 0) {
+        if (markAllForUser) {
           await dbPool
             .query(
               `UPDATE conversations
@@ -11912,63 +12124,96 @@ async function startServer() {
                WHERE (
                  LOWER(conversation_id) = ANY($1::text[])
                  OR (
-                   $4 <> ''
-                   AND (LOWER(post_id) = LOWER($4) OR LOWER(intent_id) = LOWER($4))
-                   AND ($5::int = 0 OR LOWER(sender_id) = ANY($6::text[]) OR LOWER(receiver_id) = ANY($6::text[]))
+                   $3 <> ''
+                   AND (LOWER(post_id) = LOWER($3) OR LOWER(intent_id) = LOWER($3))
+                   AND ($4::int = 0 OR LOWER(sender_id) = ANY($5::text[]) OR LOWER(receiver_id) = ANY($5::text[]))
                  )
                )
-                 AND ($2::int = 0 OR NOT (LOWER(sender_id) = ANY($3::text[])))`,
-              [convVariants, viewerArr.length, viewerArr, effectivePostId, peerArr.length, peerArr]
+                 AND (LOWER(receiver_id) = ANY($2::text[]) OR LOWER(post_owner_id) = ANY($2::text[]) OR LOWER(post_id) = ANY($2::text[]))
+                 AND NOT (LOWER(sender_id) = ANY($2::text[]))`,
+              [convVariants, viewerArr, effectivePostId, peerArr.length, peerArr]
             )
             .catch(() => {});
           await dbPool
             .query(
               `UPDATE conversations
-               SET unread_poster_count = 0, unread_helper_count = 0
-               WHERE LOWER(id) = ANY($1::text[])
-                  OR (
-                    $2 <> ''
-                    AND LOWER(post_id) = LOWER($2)
-                    AND ($3::int = 0 OR LOWER(helper_id) = ANY($4::text[]) OR LOWER(poster_id) = ANY($4::text[]))
-                  )`,
-              [convVariants, effectivePostId, allParticipantIds.length, allParticipantIds]
+               SET unread_poster_count = CASE WHEN LOWER(poster_id) = ANY($5::text[]) OR LOWER(poster_email) = ANY($5::text[]) OR LOWER(post_id) = ANY($5::text[]) THEN 0 ELSE unread_poster_count END,
+                   unread_helper_count = CASE WHEN LOWER(helper_id) = ANY($5::text[]) OR LOWER(helper_email) = ANY($5::text[]) THEN 0 ELSE unread_helper_count END
+               WHERE (
+                 LOWER(id) = ANY($1::text[])
+                 OR (
+                   $2 <> ''
+                   AND LOWER(post_id) = LOWER($2)
+                   AND ($3::int = 0 OR LOWER(helper_id) = ANY($4::text[]) OR LOWER(poster_id) = ANY($4::text[]))
+                 )
+               )
+                 AND (
+                   LOWER(poster_id) = ANY($5::text[])
+                   OR LOWER(poster_email) = ANY($5::text[])
+                   OR LOWER(helper_id) = ANY($5::text[])
+                   OR LOWER(helper_email) = ANY($5::text[])
+                   OR LOWER(post_id) = ANY($5::text[])
+                 )`,
+              [convVariants, effectivePostId, allParticipantIds.length, allParticipantIds, viewerArr]
             )
             .catch(() => {});
         } else if (effectivePostId) {
           await dbPool
-            .query(`UPDATE messages SET is_read = TRUE WHERE LOWER(intent_id) = LOWER($1) OR LOWER(post_id) = LOWER($1)`, [effectivePostId])
+            .query(
+              `UPDATE messages SET is_read = TRUE
+               WHERE (LOWER(intent_id) = LOWER($1) OR LOWER(post_id) = LOWER($1))
+                 AND (LOWER(receiver_id) = ANY($2::text[]) OR LOWER(post_owner_id) = ANY($2::text[]) OR LOWER(post_id) = ANY($2::text[]))
+                 AND NOT (LOWER(sender_id) = ANY($2::text[]))`,
+              [effectivePostId, viewerArr]
+            )
             .catch(() => {});
           await dbPool
-            .query(`UPDATE conversations SET unread_poster_count = 0, unread_helper_count = 0 WHERE LOWER(post_id) = LOWER($1)`, [effectivePostId])
+            .query(
+              `UPDATE conversations
+               SET unread_poster_count = CASE WHEN LOWER(poster_id) = ANY($2::text[]) OR LOWER(poster_email) = ANY($2::text[]) OR LOWER(post_id) = ANY($2::text[]) THEN 0 ELSE unread_poster_count END,
+                   unread_helper_count = CASE WHEN LOWER(helper_id) = ANY($2::text[]) OR LOWER(helper_email) = ANY($2::text[]) THEN 0 ELSE unread_helper_count END
+               WHERE LOWER(post_id) = LOWER($1)
+                 AND (
+                   LOWER(poster_id) = ANY($2::text[])
+                   OR LOWER(poster_email) = ANY($2::text[])
+                   OR LOWER(helper_id) = ANY($2::text[])
+                   OR LOWER(helper_email) = ANY($2::text[])
+                   OR LOWER(post_id) = ANY($2::text[])
+                 )`,
+              [effectivePostId, viewerArr]
+            )
             .catch(() => {});
         }
       }
 
       // Also mark read in MESSAGES_FILE so fallback reconciliation never re-adds unread badges
       try {
-        const allMessages = readJsonFile<Record<string, any[]>>(MESSAGES_FILE, {});
-        let modified = false;
-        for (const [k, arr] of Object.entries(allMessages)) {
-          if (!Array.isArray(arr)) continue;
-          const keyMatches =
-            Boolean(markAllForUser) ||
-            (conversationId && k.toLowerCase() === String(conversationId).toLowerCase()) ||
-            (effectivePostId && (k.toLowerCase() === effectivePostId.toLowerCase() || k.toLowerCase().startsWith(`conv_${effectivePostId.toLowerCase()}__`)));
-          if (!keyMatches) continue;
-          arr.forEach((m: any) => {
-            if (!m) return;
-            const sId = String(m.sender_id || m.senderId || m.authorId || "").toLowerCase();
-            if (viewerArr.length === 0 || !viewerSet.has(sId)) {
-              if (!m.isRead || !m.is_read) {
-                m.isRead = true;
-                m.is_read = true;
-                modified = true;
+        if (viewerArr.length > 0) {
+          const allMessages = readJsonFile<Record<string, any[]>>(MESSAGES_FILE, {});
+          let modified = false;
+          for (const [k, arr] of Object.entries(allMessages)) {
+            if (!Array.isArray(arr)) continue;
+            const keyMatches =
+              Boolean(markAllForUser) ||
+              (conversationId && k.toLowerCase() === String(conversationId).toLowerCase()) ||
+              (effectivePostId && (k.toLowerCase() === effectivePostId.toLowerCase() || k.toLowerCase().startsWith(`conv_${effectivePostId.toLowerCase()}__`)));
+            if (!keyMatches) continue;
+            arr.forEach((m: any) => {
+              if (!m) return;
+              const sId = String(m.sender_id || m.senderId || m.authorId || "").toLowerCase();
+              const rId = String(m.receiver_id || m.receiverId || m.post_owner_id || m.postOwnerId || "").toLowerCase();
+              if (!viewerSet.has(sId) && (viewerSet.has(rId) || k.toLowerCase().includes(viewerId.toLowerCase()))) {
+                if (!m.isRead || !m.is_read) {
+                  m.isRead = true;
+                  m.is_read = true;
+                  modified = true;
+                }
               }
-            }
-          });
-        }
-        if (modified) {
-          writeJsonFile(MESSAGES_FILE, allMessages);
+            });
+          }
+          if (modified) {
+            writeJsonFile(MESSAGES_FILE, allMessages);
+          }
         }
       } catch {}
 
@@ -11983,16 +12228,14 @@ async function startServer() {
     try {
       const convId = sanitizeServerText(req.params.id, 150);
       const parsed = parseConversationId(convId);
-      const caller = extractRequestUser(req);
-      const userId = String(
-        req.query?.userId || req.query?.user_id || req.body?.userId || req.headers["x-user-id"] || caller?.uid || ""
-      ).trim();
-      const userEmail = String(
-        req.query?.userEmail || req.query?.user_email || req.body?.userEmail || req.headers["x-user-email"] || caller?.email || ""
-      ).trim().toLowerCase();
-      const userPhone = normalizePhoneDigitsServer(
-        String(req.query?.userPhone || req.body?.userPhone || req.headers["x-user-phone"] || caller?.phone || "")
-      );
+      const verifiedCaller = extractVerifiedTokenUser(req);
+      const isCallerAdmin = isRequestAdmin(req);
+      if (!verifiedCaller && !isCallerAdmin) {
+        return res.status(401).json({ error: "Authentication required", code: "UNAUTHORIZED" });
+      }
+      const userId = String(verifiedCaller?.uid || "").trim();
+      const userEmail = String(verifiedCaller?.email || "").trim().toLowerCase();
+      const userPhone = normalizePhoneDigitsServer(String(verifiedCaller?.phone || ""));
       const extraPostId = String(req.query?.postId || req.body?.postId || parsed?.postId || (!convId.startsWith("conv_") ? convId : "")).trim();
       const extraHelperId = String(req.query?.helperId || req.body?.helperId || parsed?.helperId || "").trim();
 
@@ -12307,18 +12550,31 @@ async function startServer() {
       }
 
       const safeText = sanitizeServerText(message.message || message.text || message.content || "", 2000);
-      const caller = extractRequestUser(req);
+      const verifiedCaller = extractVerifiedTokenUser(req);
+      const isAdminReq = isRequestAdmin(req);
+      if (!isAdminReq && (!verifiedCaller || !verifiedCaller.uid || verifiedCaller.uid === "guest" || verifiedCaller.uid === "guest_user")) {
+        return res.status(401).json({
+          error: "मैसेज भेजने के लिए कृपया पहले लॉगिन करें (Please login first to send a message).",
+          code: "LOGIN_REQUIRED"
+        });
+      }
+
+      // Authoritative sender identity comes strictly from the verified JWT session (never allow impersonating another user via body fields)
       const senderIdVal = sanitizeServerText(
-        message.sender_id || message.senderId || message.authorId || message.user_id || caller?.uid || "guest",
+        isAdminReq
+          ? (verifiedCaller?.uid || message.sender_id || message.senderId || "master_admin")
+          : verifiedCaller!.uid,
         150
       );
 
       let resolvedName = sanitizeServerText(
-        message.sender_name || message.senderName || message.authorName || caller?.name || "",
+        message.sender_name || message.senderName || message.authorName || verifiedCaller?.name || "",
         120
       );
       let resolvedEmail = sanitizeServerText(
-        message.sender_email || message.senderEmail || message.authorEmail || caller?.email || message.email || "",
+        isAdminReq
+          ? (verifiedCaller?.email || message.sender_email || message.senderEmail || "")
+          : (verifiedCaller?.email || ""),
         150
       ).toLowerCase();
       let resolvedAvatar = sanitizeServerText(
@@ -12327,7 +12583,9 @@ async function startServer() {
       );
 
       let resolvedPhone = sanitizeServerText(
-        message.sender_phone || message.senderPhone || caller?.phone || String(req.headers["x-user-phone"] || ""),
+        isAdminReq
+          ? (verifiedCaller?.phone || message.sender_phone || message.senderPhone || "")
+          : (verifiedCaller?.phone || ""),
         30
       );
 
@@ -12346,15 +12604,6 @@ async function startServer() {
             if (!resolvedAvatar && uLookup.rows[0].avatar_url) resolvedAvatar = uLookup.rows[0].avatar_url;
           }
         } catch {}
-      }
-
-      // Account Check for Messaging + Resolve authoritative poster_id in parallel
-      const isAdminReq = isRequestAdmin(req);
-      if (!isAdminReq && (!senderIdVal || senderIdVal === "guest" || senderIdVal === "guest_user")) {
-        return res.status(401).json({
-          error: "मैसेज भेजने के लिए कृपया पहले लॉगिन करें (Please login first to send a message).",
-          code: "LOGIN_REQUIRED"
-        });
       }
 
       const [senderApproval, ownerInfo] = await Promise.all([
@@ -12793,9 +13042,17 @@ async function startServer() {
         ...newMsg
       };
 
-      // Immediately deliver new_response via SSE ONLY to the Post Owner (with full repliers)
+      // Immediately deliver new_response via SSE ONLY to the Post Owner/Receiver (with full repliers on post replies)
       // and the specific 1-on-1 Helper (without other helpers' replies or counts)
-      if (postId && postId !== "general") {
+      if (postId || resolvedReceiverId) {
+        const ownerRecipientIds = new Set<string>(posterIdentities);
+        if (!isSenderPostOwner && resolvedReceiverId && resolvedReceiverId !== "general") {
+          const directRecvIds = await expandIdentitySetFromDb(
+            buildServerIdentitySet(resolvedReceiverId, postOwnerEmail)
+          ).catch(() => buildServerIdentitySet(resolvedReceiverId, postOwnerEmail));
+          directRecvIds.forEach((id) => ownerRecipientIds.add(id));
+        }
+
         const helperBaseIdentities = buildServerIdentitySet(
           helperId,
           helperEmailVal || (!isSenderPostOwner ? newMsg.senderEmail : "")
@@ -12803,14 +13060,14 @@ async function startServer() {
         if (!isSenderPostOwner && newMsg.senderId) {
           buildServerIdentitySet(newMsg.senderId, newMsg.senderEmail).forEach((id) => helperBaseIdentities.add(id));
         }
-        if (isSenderPostOwner && resolvedReceiverId) {
+        if (isSenderPostOwner && resolvedReceiverId && resolvedReceiverId !== "general") {
           buildServerIdentitySet(resolvedReceiverId, helperEmailVal).forEach((id) => helperBaseIdentities.add(id));
         }
         const helperIdentities = await expandIdentitySetFromDb(helperBaseIdentities).catch(() => helperBaseIdentities);
 
         const baseEventMeta = {
-          postId,
-          post_id: postId,
+          postId: postId || "general",
+          post_id: postId || "general",
           conversationId: effectiveConvId,
           conversation_id: effectiveConvId,
           helperId,
@@ -12822,7 +13079,7 @@ async function startServer() {
 
         sendScopedRealtimeEvent("new_response", [
           {
-            identities: posterIdentities,
+            identities: ownerRecipientIds,
             includeAdmins: true,
             payload: {
               ...baseEventMeta,

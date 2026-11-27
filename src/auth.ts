@@ -94,6 +94,11 @@ export function notifyAuthState(event: string, user: any) {
       console.warn("Auth listener notification error:", e);
     }
   });
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent('locohelp_auth_changed', { detail: { event, uid: user?.uid || null } }));
+    } catch {}
+  }
 }
 
 /**
@@ -1904,36 +1909,86 @@ export async function logoutUser() {
       }
     } catch {}
 
-    // Clear active user session & current-account local caches so logging in with a different account never shows the previous user's data
+    // Clear active user session & all per-account local caches so switching accounts on the same phone never shows the previous user's data
     const sessionKeysToRemove = [
       'locohelp_user',
       'locohelp_logged_in',
       'locohelp_token',
       'locohelp_admin_token',
       'locohelp_admin_logged_in',
+      'locohelp_admin_email',
       'locohelp_last_logged_in_email',
       'locohelp_last_logged_in_phone',
       'locohelp_last_logged_in_name',
+      'locohelp_last_logged_in_photo',
       'locohelp_profile_phone',
       'locohelp_profile_name',
       'locohelp_profile_photo',
       'locohelp_profile_address',
       'locohelp_profile_skills',
+      'locohelp_profile_exp',
       'locohelp_profile_visiting_card',
+      'locohelp_profile_verified',
+      'locohelp_helper_verification_status',
+      'locohelp_registered_profile_location',
       'locohelp_my_helper_profile',
       'locohelp_my_business_profile',
+      'locohelp_my_business',
+      'locohelp_my_job_seeker',
+      'locohelp_my_employer_vacancy',
       'locohelp_my_post_ids',
       'locohelp_chatted_post_ids',
       'locohelp_account_approved',
       'locohelp_account_status',
-      'locohelp_cached_convs_latest'
+      'locohelp_cached_convs_latest',
+      'locohelp_notifications',
+      'locohelp_number_requests',
+      'locohelp_favorite_helpers',
+      'locohelp_favorite_helper_objects',
+      'locohelp_favorites_owner_uid',
+      'locohelp_custom_intents',
+      'locohelp_seen_live_post_ids_v1',
+      'locohelp_live_posts_seen',
+      'locohelp_notified_post_ids',
+      'locohelp_hidden_post_ids',
+      'locohelp_chat_read_timestamps',
+      'locohelp_liked_suggestions',
+      'locohelp_offline_queue',
+      'locohelp_last_post_timestamp'
     ];
     sessionKeysToRemove.forEach(key => {
       localStorage.removeItem(key);
     });
+
+    // Clear all dynamically keyed per-user caches (chats, read timestamps, seen responses, approval flags, user profiles)
+    const perUserPrefixesToClear = [
+      'locohelp_user_profile_',
+      'locohelp_profile_location_',
+      'locohelp_cached_convs_',
+      'locohelp_chat_',
+      'locohelp_person_chat_',
+      'locohelp_chat_read_timestamps_',
+      'locohelp_last_viewed_conv_',
+      'locohelp_deleted_chats_map_',
+      'locohelp_seen_responses_',
+      'locohelp_pending_approval_',
+      'locohelp_account_approved_notified_'
+    ];
+    try {
+      const allStorageKeys = Object.keys(localStorage);
+      for (const k of allStorageKeys) {
+        if (perUserPrefixesToClear.some((prefix) => k.startsWith(prefix))) {
+          localStorage.removeItem(k);
+        }
+      }
+    } catch {}
+
     sessionStorage.clear();
     notifyAuthState('SIGNED_OUT', null);
     window.dispatchEvent(new Event('storage'));
+    window.dispatchEvent(new CustomEvent('locohelp_favorites_updated'));
+    window.dispatchEvent(new CustomEvent('locohelp_notifications_updated'));
+    window.dispatchEvent(new CustomEvent('locohelp_chat_read_updated'));
   } catch (e) {
     console.warn("Logout error:", e);
   }
@@ -1976,22 +2031,10 @@ export function getAuthHeaders(): Record<string, string> {
     }
 
     const adminToken = sessionStorage.getItem('locohelp_admin_token') || localStorage.getItem('locohelp_admin_token');
-    const isAdminLoggedIn =
-      sessionStorage.getItem('locohelp_admin_logged_in') === 'true' ||
-      localStorage.getItem('locohelp_admin_logged_in') === 'true';
     if (adminToken) {
       headers['x-admin-token'] = adminToken;
       if (!headers['Authorization']) {
         headers['Authorization'] = `Bearer ${adminToken}`;
-      }
-    }
-    if (isAdminLoggedIn || adminToken) {
-      headers['x-admin-email'] = 'baalvarta@gmail.com';
-      if (!headers['x-user-id']) {
-        headers['x-user-id'] = 'master_admin';
-      }
-      if (!headers['x-user-email']) {
-        headers['x-user-email'] = 'baalvarta@gmail.com';
       }
     }
   } catch (e) {}
@@ -2001,10 +2044,18 @@ export function getAuthHeaders(): Record<string, string> {
 /**
  * Saves or updates user profile in Railway PostgreSQL & LocalStorage (XSS Sanitized)
  */
-export async function saveUserProfile(userData: Record<string, any>): Promise<void> {
-  if (!userData) return;
+export async function saveUserProfile(
+  userData: Record<string, any>,
+  options?: { throwOnError?: boolean }
+): Promise<any> {
+  if (!userData) return null;
   const rawUid = userData.uid || userData.user_id || 'guest_user';
-  if (rawUid === 'guest_user') return;
+  if (rawUid === 'guest_user' || rawUid === 'guest') {
+    if (options?.throwOnError) {
+      throw new Error('Please login first to save your profile.');
+    }
+    return null;
+  }
 
   const targetUid = ensureValidUUID(rawUid);
 
@@ -2147,18 +2198,53 @@ export async function saveUserProfile(userData: Record<string, any>): Promise<vo
 
   const dataToSave = sanitizePayload(payloadRaw);
 
-  try {
-    localStorage.setItem(`locohelp_user_profile_${targetUid}`, JSON.stringify({ ...existingCached, ...dataToSave }));
-  } catch (e) {}
+  if (!options?.throwOnError) {
+    try {
+      localStorage.setItem(`locohelp_user_profile_${targetUid}`, JSON.stringify({ ...existingCached, ...dataToSave }));
+    } catch (e) {}
+  }
 
   try {
-    await fetch('/api/profiles', {
+    const res = await fetch('/api/profiles', {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify(dataToSave)
     });
-  } catch (err) {
+    if (res.ok) {
+      let savedData: any = dataToSave;
+      try {
+        const parsed = await res.json();
+        if (parsed && typeof parsed === 'object') {
+          savedData = parsed;
+        }
+      } catch {}
+      try {
+        localStorage.setItem(`locohelp_user_profile_${targetUid}`, JSON.stringify({ ...existingCached, ...dataToSave, ...savedData }));
+      } catch (e) {}
+      return savedData;
+    }
+
+    let errMsg = res.status === 401
+      ? 'Session expired. Please login again to save your profile.'
+      : `Could not save profile on server (HTTP ${res.status}). Please try again.`;
+    try {
+      const errData = await res.json();
+      if (errData?.error || errData?.message) {
+        errMsg = String(errData.error || errData.message);
+      }
+    } catch {}
+
+    if (options?.throwOnError) {
+      throw new Error(errMsg);
+    }
+    console.warn("Profile save note:", errMsg);
+    return null;
+  } catch (err: any) {
+    if (options?.throwOnError) {
+      throw err instanceof Error ? err : new Error('Network error while saving profile. Please check your connection and try again.');
+    }
     console.warn("Profile save note:", err);
+    return null;
   }
 }
 
@@ -2325,7 +2411,10 @@ export async function getMessages(userId: string, otherUserId: string, intentId?
 /**
  * Shops database queries
  */
-export async function saveShop(shop: any): Promise<any> {
+export async function saveShop(
+  shop: any,
+  options?: { throwOnError?: boolean }
+): Promise<any> {
   const cleanShop = sanitizePayload(shop);
   try {
     const res = await fetch('/api/shops', {
@@ -2334,7 +2423,24 @@ export async function saveShop(shop: any): Promise<any> {
       body: JSON.stringify(cleanShop)
     });
     if (res.ok) return await res.json();
-  } catch (e) {
+
+    let errMsg = res.status === 401
+      ? 'Session expired. Please login again to save your business profile.'
+      : `Could not save business profile on server (HTTP ${res.status}). Please try again.`;
+    try {
+      const errData = await res.json();
+      if (errData?.error || errData?.message) {
+        errMsg = String(errData.error || errData.message);
+      }
+    } catch {}
+    if (options?.throwOnError) {
+      throw new Error(errMsg);
+    }
+    console.warn("Save shop error:", errMsg);
+  } catch (e: any) {
+    if (options?.throwOnError) {
+      throw e instanceof Error ? e : new Error('Network error while saving business profile. Please try again.');
+    }
     console.warn("Save shop error:", e);
   }
   return cleanShop;
@@ -2427,7 +2533,10 @@ export function getCachedHelpersSync(includePending = false): any[] {
   }
 }
 
-export async function saveHelper(helper: any): Promise<any> {
+export async function saveHelper(
+  helper: any,
+  options?: { throwOnError?: boolean }
+): Promise<any> {
   const cleanHelper = sanitizePayload(helper);
   try {
     const res = await fetch('/api/helpers', {
@@ -2436,7 +2545,24 @@ export async function saveHelper(helper: any): Promise<any> {
       body: JSON.stringify(cleanHelper)
     });
     if (res.ok) return await res.json();
-  } catch (e) {
+
+    let errMsg = res.status === 401
+      ? 'Session expired. Please login again to save your Service Expert profile.'
+      : `Could not save Service Expert profile on server (HTTP ${res.status}). Please try again.`;
+    try {
+      const errData = await res.json();
+      if (errData?.error || errData?.message) {
+        errMsg = String(errData.error || errData.message);
+      }
+    } catch {}
+    if (options?.throwOnError) {
+      throw new Error(errMsg);
+    }
+    console.warn("Save helper error:", errMsg);
+  } catch (e: any) {
+    if (options?.throwOnError) {
+      throw e instanceof Error ? e : new Error('Network error while saving Service Expert profile. Please try again.');
+    }
     console.warn("Save helper error:", e);
   }
   return cleanHelper;

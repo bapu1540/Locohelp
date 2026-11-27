@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { ArrowLeft, Star, MapPin, MessageSquare, UserCheck, Search, Wrench, ShieldCheck, Store, Plus, Building, Phone, Globe, ExternalLink, CheckCircle2, Mic, Share2, Sparkles, Edit3 } from 'lucide-react';
+import { ArrowLeft, Star, MapPin, MessageSquare, UserCheck, Search, Wrench, ShieldCheck, Store, Plus, Building, Phone, Globe, ExternalLink, CheckCircle2, Mic, Share2, Sparkles, Edit3, Heart } from 'lucide-react';
 import { ServiceProvider } from '../types';
 import { useLanguage } from '../i18n';
 import UserProfileModal from './UserProfileModal';
@@ -18,6 +18,13 @@ import { isGuestUser } from '../lib/authUtils';
 import { getCurrentUser } from '../auth';
 import { isEntityOwner } from '../lib/ownership';
 import { getAuthenticRatingInfo, isEntityAdminVerified } from '../modules/verification';
+import {
+  getFavoriteIds,
+  syncFavoritesFromServer,
+  toggleFavoriteProviderSynced,
+  buildFavoriteItemFromHelper,
+  buildFavoriteItemFromShop,
+} from '../lib/favorites';
 
 export default function SearchDirectoryScreen({ onBack, onOpenChat }: { onBack: () => void, onOpenChat: (intent?: any) => void }) {
   const { language, t } = useLanguage();
@@ -31,6 +38,7 @@ export default function SearchDirectoryScreen({ onBack, onOpenChat }: { onBack: 
   const [helpersList, setHelpersList] = useState<ServiceProvider[]>([]);
   const [isListening, setIsListening] = useState(false);
   const [isLoginPromptOpen, setIsLoginPromptOpen] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => getFavoriteIds());
 
   const startVoiceSearch = () => {
     // @ts-ignore
@@ -132,6 +140,10 @@ export default function SearchDirectoryScreen({ onBack, onOpenChat }: { onBack: 
   useEffect(() => {
     loadShops();
     loadHelpers();
+    const syncFavs = () => setFavoriteIds(getFavoriteIds());
+    window.addEventListener('locohelp_favorites_updated', syncFavs);
+    syncFavoritesFromServer().then(({ ids }) => setFavoriteIds(ids)).catch(() => {});
+    return () => window.removeEventListener('locohelp_favorites_updated', syncFavs);
   }, []);
 
   // Filtered Shops
@@ -399,6 +411,29 @@ export default function SearchDirectoryScreen({ onBack, onOpenChat }: { onBack: 
                         <span className="truncate">{shop.area} • {shop.address}</span>
                       </p>
                     </div>
+
+                    {/* Save Shop to Favorites */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const { ids } = toggleFavoriteProviderSynced(buildFavoriteItemFromShop(shop));
+                        setFavoriteIds(ids);
+                      }}
+                      aria-label={favoriteIds.includes(shop.id) ? 'Remove from Favorites' : 'Save to Favorites'}
+                      title={
+                        favoriteIds.includes(shop.id)
+                          ? (language === 'GU' ? 'પસંદીદામાંથી દૂર કરો' : language === 'HI' ? 'पसंदीदा से हटाएं' : 'Remove from Favorites')
+                          : (language === 'GU' ? 'પસંદીદામાં ઉમેરો' : language === 'HI' ? 'पसंदीदा में सेव करें' : 'Save to Favorites')
+                      }
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center border transition-all active:scale-90 cursor-pointer shrink-0 ${
+                        favoriteIds.includes(shop.id)
+                          ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700 text-rose-500'
+                          : 'bg-slate-50 dark:bg-slate-700/70 border-slate-200 dark:border-slate-600 text-slate-400 hover:text-rose-500 hover:border-rose-200'
+                      }`}
+                    >
+                      <Heart className={`w-4 h-4 ${favoriteIds.includes(shop.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
+                    </button>
                   </div>
 
                   {/* Prominent Large Shop Image Slider (h-44 sm:h-52, 2-image scrollable) */}
@@ -596,10 +631,40 @@ export default function SearchDirectoryScreen({ onBack, onOpenChat }: { onBack: 
                     </div>
                   </div>
 
-                  {/* Distance badge */}
-                  <div className="flex items-center gap-1 text-[11px] font-extrabold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800/80 shrink-0">
-                    <MapPin className="w-3 h-3" />
-                    <span>{provider.distance}km</span>
+                  {/* Favorite + Distance badge */}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const roleLabel =
+                          provider.categoryId === 'other' && provider.customCategoryName
+                            ? provider.customCategoryName
+                            : (catObj ? getCategoryName(catObj, language) : provider.categoryId);
+                        const { ids } = toggleFavoriteProviderSynced(
+                          buildFavoriteItemFromHelper(provider, roleLabel)
+                        );
+                        setFavoriteIds(ids);
+                      }}
+                      aria-label={favoriteIds.includes(provider.id) ? 'Remove from Favorites' : 'Save to Favorites'}
+                      title={
+                        favoriteIds.includes(provider.id)
+                          ? (language === 'GU' ? 'પસંદીદામાંથી દૂર કરો' : language === 'HI' ? 'पसंदीदा से हटाएं' : 'Remove from Favorites')
+                          : (language === 'GU' ? 'પસંદીદામાં ઉમેરો' : language === 'HI' ? 'पसंदीदा में सेव करें' : 'Save to Favorites')
+                      }
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center border transition-all active:scale-90 cursor-pointer ${
+                        favoriteIds.includes(provider.id)
+                          ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700 text-rose-500'
+                          : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-400 hover:text-rose-500 hover:border-rose-200'
+                      }`}
+                    >
+                      <Heart className={`w-4 h-4 ${favoriteIds.includes(provider.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
+                    </button>
+
+                    <div className="flex items-center gap-1 text-[11px] font-extrabold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800/80 shrink-0">
+                      <MapPin className="w-3 h-3" />
+                      <span>{provider.distance}km</span>
+                    </div>
                   </div>
                 </div>
 

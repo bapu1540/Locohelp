@@ -1,35 +1,35 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { Screen, Intent, Language } from '../types';
 import { Settings, Bell, Zap, Search, Globe, Clock, MapPin, Rocket, User, Trophy, Wrench, Filter, Star, UserCheck, MessageSquare, Plus, Check, X, Share2, MessageCircle, HelpCircle, Smartphone, ChevronDown, ChevronRight, Sparkles, Trash2, Shield, ShieldAlert, MoreVertical, LogIn, LogOut } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useLanguage, SUPPORTED_LANGUAGES } from '../i18n';
 import { getCurrentUser, getUserIdentitySet, onAuthStateChange, getHelpers, getShops, logoutUser, isMessageSentByUser, mergeAndSaveCurrentUser } from '../auth';
 import { CATEGORIES, MASTER_CATEGORIES, getCategoryName, getFreeHelperProfiles, matchesCategorySearch } from '../data/categories';
-import UserProfileModal from './UserProfileModal';
-import AppGuideModal from './AppGuideModal';
-import PostIntentSheet from './PostIntentSheet';
-import ChatScreen from './ChatScreen';
 import { fetchLiveIntents, deleteIntentOnServer, getCachedCategoryImages, fetchCategoryImages, subscribeToRealtimeStream, getAuthHeaders } from '../api';
 import AdBannerSection from '../components/AdBannerSection';
 import LocoHelpLogo from '../components/LocoHelpLogo';
-import RegisterShopModal from '../components/RegisterShopModal';
-import LoginPromptModal from '../components/LoginPromptModal';
-import JobPortalSection from '../components/JobPortalSection';
-import JobSeekerModal from '../components/JobSeekerModal';
-import EmployerVacancyModal from '../components/EmployerVacancyModal';
-import JobPortalBrowseModal from '../components/JobPortalBrowseModal';
-import FreeHelperRegisterModal from '../components/FreeHelperRegisterModal';
-import PostResponsesModal from '../components/PostResponsesModal';
-import PanIndiaLocationModal from '../components/PanIndiaLocationModal';
 import { getSavedUserLocation, getConnectedTwinDistricts, calculateLocationDistanceKm, localizePlaceName, matchesUserLocationFilter, UserManualLocation } from '../data/panIndiaLocations';
 import { isGuestUser } from '../lib/authUtils';
 import { requestAndRegisterFcmToken, subscribeToForegroundPushMessages } from '../lib/firebase';
-import InstallAppModal from '../components/InstallAppModal';
 import RedWarningTicker from '../components/RedWarningTicker';
 import PublicSuggestionsBanner from '../components/PublicSuggestionsBanner';
 import HomeCategoryGrid from '../components/HomeCategoryGrid';
 import HomeBelowCategorySection from '../components/HomeBelowCategorySection';
-import { filterAndSortLiveBroadcastPosts } from '../modules/posts';
+import { filterAndSortLiveBroadcastPosts } from '../modules/posts/postSync';
+
+const UserProfileModal = lazy(() => import('./UserProfileModal'));
+const AppGuideModal = lazy(() => import('./AppGuideModal'));
+const PostIntentSheet = lazy(() => import('./PostIntentSheet'));
+const ChatScreen = lazy(() => import('./ChatScreen'));
+const RegisterShopModal = lazy(() => import('../components/RegisterShopModal'));
+const LoginPromptModal = lazy(() => import('../components/LoginPromptModal'));
+const JobSeekerModal = lazy(() => import('../components/JobSeekerModal'));
+const EmployerVacancyModal = lazy(() => import('../components/EmployerVacancyModal'));
+const JobPortalBrowseModal = lazy(() => import('../components/JobPortalBrowseModal'));
+const FreeHelperRegisterModal = lazy(() => import('../components/FreeHelperRegisterModal'));
+const PostResponsesModal = lazy(() => import('../components/PostResponsesModal'));
+const PanIndiaLocationModal = lazy(() => import('../components/PanIndiaLocationModal'));
+const InstallAppModal = lazy(() => import('../components/InstallAppModal'));
 
 interface HomeScreenProps {
   onNavigate: (screen: Screen) => void;
@@ -2327,13 +2327,15 @@ export default function HomeScreen({
 
       {/* User Profile Request Modal */}
       {selectedUserForProfile && (
-        <UserProfileModal 
-          isOpen={Boolean(selectedUserForProfile)}
-          onClose={() => setSelectedUserForProfile(null)}
-          userName={selectedUserForProfile.name}
-          distance={selectedUserForProfile.distance}
-          isVerified={Boolean((selectedUserForProfile as any).isVerified)}
-        />
+        <Suspense fallback={null}>
+          <UserProfileModal 
+            isOpen={Boolean(selectedUserForProfile)}
+            onClose={() => setSelectedUserForProfile(null)}
+            userName={selectedUserForProfile.name}
+            distance={selectedUserForProfile.distance}
+            isVerified={Boolean((selectedUserForProfile as any).isVerified)}
+          />
+        </Suspense>
       )}
 
       {/* Language dropdown is now anchored directly below the header button */}
@@ -2341,64 +2343,86 @@ export default function HomeScreen({
       {/* App Guide & 20 Examples Modal */}
       <AnimatePresence>
         {isGuideOpen && (
-          <AppGuideModal 
-            onClose={() => setIsGuideOpen(false)} 
-            onExplore={() => setIsGuideOpen(false)}
-          />
+          <Suspense fallback={null}>
+            <AppGuideModal 
+              onClose={() => setIsGuideOpen(false)} 
+              onExplore={() => setIsGuideOpen(false)}
+            />
+          </Suspense>
         )}
       </AnimatePresence>
 
       {/* Register Shop, Showroom or Mall Modal */}
-      <RegisterShopModal 
-        isOpen={isRegisterShopModalOpen}
-        onClose={() => setIsRegisterShopModalOpen(false)}
-        initialTab={shopModalInitialTab}
-        onSuccess={() => {
-          setCreatedToast("⏳ " + (language === 'EN' ? 'Business / Shop submitted for Admin approval!' : language === 'GU' ? 'દુકાન/બિઝનેસ એડમિન અપ્રૂવલ માટે સબમિટ થઈ ગયું!' : 'दुकान/बिज़नेस एडमिन अप्रूवल के लिए सबमिट हो गया!'));
-          setTimeout(() => setCreatedToast(null), 4000);
-        }}
-      />
+      {isRegisterShopModalOpen && (
+        <Suspense fallback={null}>
+          <RegisterShopModal 
+            isOpen={isRegisterShopModalOpen}
+            onClose={() => setIsRegisterShopModalOpen(false)}
+            initialTab={shopModalInitialTab}
+            onSuccess={() => {
+              setCreatedToast("⏳ " + (language === 'EN' ? 'Business / Shop submitted for Admin approval!' : language === 'GU' ? 'દુકાન/બિઝનેસ એડમિન અપ્રૂવલ માટે સબમિટ થઈ ગયું!' : 'दुकान/बिज़नेस एडमिन अप्रूवल के लिए सबमिट हो गया!'));
+              setTimeout(() => setCreatedToast(null), 4000);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Service Expert Registration Profile Modal */}
-      <FreeHelperRegisterModal 
-        isOpen={isFreeHelperModalOpen}
-        onClose={() => setIsFreeHelperModalOpen(false)}
-        onSuccess={() => {
-          setCreatedToast("⏳ " + (language === 'EN' ? 'Service Expert profile submitted for Admin approval!' : language === 'GU' ? 'સર્વિસ એક્સપર્ટ પ્રોફાઇલ એડમિન અપ્રૂવલ માટે સબમિટ થઈ ગઈ!' : 'सर्विस एक्सपर्ट प्रोफाइल एडमिन अप्रूवल के लिए सबमिट हो गई!'));
-          setTimeout(() => setCreatedToast(null), 4000);
-        }}
-      />
+      {isFreeHelperModalOpen && (
+        <Suspense fallback={null}>
+          <FreeHelperRegisterModal 
+            isOpen={isFreeHelperModalOpen}
+            onClose={() => setIsFreeHelperModalOpen(false)}
+            onSuccess={() => {
+              setCreatedToast("⏳ " + (language === 'EN' ? 'Service Expert profile submitted for Admin approval!' : language === 'GU' ? 'સર્વિસ એક્સપર્ટ પ્રોફાઇલ એડમિન અપ્રૂવલ માટે સબમિટ થઈ ગઈ!' : 'सर्विस एक्सपर्ट प्रोफाइल एडमिन अप्रूवल के लिए सबमिट हो गई!'));
+              setTimeout(() => setCreatedToast(null), 4000);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Job Seeker Profile Modal */}
-      <JobSeekerModal 
-        isOpen={isJobSeekerModalOpen}
-        onClose={() => setIsJobSeekerModalOpen(false)}
-        initialTab={seekerModalInitialTab}
-        onSuccess={() => {
-          setCreatedToast("💼 " + (language === 'EN' ? 'Job Seeker profile submitted for Admin approval!' : language === 'GU' ? 'નોકરી પ્રોફાઇલ એડમિન ચકાસણી માટે સબમિટ થઈ ગઈ!' : 'नौकरी प्रोफाइल एडमिन सत्यापन के लिए सबमिट हो गई!'));
-          setTimeout(() => setCreatedToast(null), 4500);
-        }}
-      />
+      {isJobSeekerModalOpen && (
+        <Suspense fallback={null}>
+          <JobSeekerModal 
+            isOpen={isJobSeekerModalOpen}
+            onClose={() => setIsJobSeekerModalOpen(false)}
+            initialTab={seekerModalInitialTab}
+            onSuccess={() => {
+              setCreatedToast("💼 " + (language === 'EN' ? 'Job Seeker profile submitted for Admin approval!' : language === 'GU' ? 'નોકરી પ્રોફાઇલ એડમિન ચકાસણી માટે સબમિટ થઈ ગઈ!' : 'नौकरी प्रोफाइल एडमिन सत्यापन के लिए सबमिट हो गई!'));
+              setTimeout(() => setCreatedToast(null), 4500);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Employer Job Vacancy Modal */}
-      <EmployerVacancyModal 
-        isOpen={isEmployerVacancyModalOpen}
-        onClose={() => setIsEmployerVacancyModalOpen(false)}
-        initialTab={employerModalInitialTab}
-        onSuccess={() => {
-          setCreatedToast("🏢 " + (language === 'EN' ? 'Job Vacancy submitted for Admin approval!' : language === 'GU' ? 'સ્ટાફ વેકેન્સી એડમિન ચકાસણી માટે સબમિટ થઈ ગઈ!' : 'स्टाफ वेकेंसी एडमिन सत्यापन के लिए सबमिट हो गई!'));
-          setTimeout(() => setCreatedToast(null), 4500);
-        }}
-      />
+      {isEmployerVacancyModalOpen && (
+        <Suspense fallback={null}>
+          <EmployerVacancyModal 
+            isOpen={isEmployerVacancyModalOpen}
+            onClose={() => setIsEmployerVacancyModalOpen(false)}
+            initialTab={employerModalInitialTab}
+            onSuccess={() => {
+              setCreatedToast("🏢 " + (language === 'EN' ? 'Job Vacancy submitted for Admin approval!' : language === 'GU' ? 'સ્ટાફ વેકેન્સી એડમિન ચકાસણી માટે સબમિટ થઈ ગઈ!' : 'स्टाफ वेकेंसी एडमिन सत्यापन के लिए सबमिट हो गई!'));
+              setTimeout(() => setCreatedToast(null), 4500);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Job Portal Browse Live Listings Modal */}
-      <JobPortalBrowseModal 
-        isOpen={isJobBrowseModalOpen}
-        onClose={() => setIsJobBrowseModalOpen(false)}
-        onOpenSeekerForm={() => setIsJobSeekerModalOpen(true)}
-        onOpenEmployerForm={() => setIsEmployerVacancyModalOpen(true)}
-        initialTab={jobBrowseInitialTab}
-      />
+      {isJobBrowseModalOpen && (
+        <Suspense fallback={null}>
+          <JobPortalBrowseModal 
+            isOpen={isJobBrowseModalOpen}
+            onClose={() => setIsJobBrowseModalOpen(false)}
+            onOpenSeekerForm={() => setIsJobSeekerModalOpen(true)}
+            onOpenEmployerForm={() => setIsEmployerVacancyModalOpen(true)}
+            initialTab={jobBrowseInitialTab}
+          />
+        </Suspense>
+      )}
 
       {/* WhatsApp Share Toast */}
       <AnimatePresence>
@@ -2473,64 +2497,82 @@ export default function HomeScreen({
       </AnimatePresence>
 
       {/* Guest Mode Email OTP / Password Sign-In Prompt Modal */}
-      <LoginPromptModal
-        isOpen={isLoginPromptOpen}
-        onClose={() => setIsLoginPromptOpen(false)}
-        onGoToLogin={() => onNavigate('login')}
-        onSuccess={() => {
-          if (loginSuccessAction) {
-            loginSuccessAction();
-            setLoginSuccessAction(undefined);
-          }
-        }}
-        actionTitleEn={loginPromptTitle.en}
-        actionTitleHi={loginPromptTitle.hi}
-        actionTitleGu={loginPromptTitle.gu}
-        actionDescEn={loginPromptDesc.en}
-        actionDescHi={loginPromptDesc.hi}
-        actionDescGu={loginPromptDesc.gu}
-      />
+      {isLoginPromptOpen && (
+        <Suspense fallback={null}>
+          <LoginPromptModal
+            isOpen={isLoginPromptOpen}
+            onClose={() => setIsLoginPromptOpen(false)}
+            onGoToLogin={() => onNavigate('login')}
+            onSuccess={() => {
+              if (loginSuccessAction) {
+                loginSuccessAction();
+                setLoginSuccessAction(undefined);
+              }
+            }}
+            actionTitleEn={loginPromptTitle.en}
+            actionTitleHi={loginPromptTitle.hi}
+            actionTitleGu={loginPromptTitle.gu}
+            actionDescEn={loginPromptDesc.en}
+            actionDescHi={loginPromptDesc.hi}
+            actionDescGu={loginPromptDesc.gu}
+          />
+        </Suspense>
+      )}
 
       {/* Post Owner Responses / Chats Inbox Modal */}
-      <PostResponsesModal
-        isOpen={isResponsesModalOpen}
-        onClose={() => setIsResponsesModalOpen(false)}
-        intent={selectedIntentForResponses}
-        onOpenChat={(intent) => handleSafeOpenChat(intent)}
-      />
+      {isResponsesModalOpen && (
+        <Suspense fallback={null}>
+          <PostResponsesModal
+            isOpen={isResponsesModalOpen}
+            onClose={() => setIsResponsesModalOpen(false)}
+            intent={selectedIntentForResponses}
+            onOpenChat={(intent) => handleSafeOpenChat(intent)}
+          />
+        </Suspense>
+      )}
 
       {/* Manual Pan-India Location Selection Modal */}
-      <PanIndiaLocationModal
-        isOpen={isLocationModalOpen}
-        onClose={() => setIsLocationModalOpen(false)}
-        currentLocation={userLocation}
-        onLocationSaved={(newLoc) => {
-          setUserLocation(newLoc);
-          const talLabel = newLoc.taluka || newLoc.area || '';
-          setCreatedToast(
-            language === 'EN'
-              ? `📍 Location saved: ${talLabel ? talLabel + ', ' : ''}${newLoc.district} (${newLoc.state})`
-              : language === 'GU'
-              ? `📍 લોકેશન સેવ થઈ ગયું: ${talLabel ? talLabel + ', ' : ''}${newLoc.district} (${newLoc.state})`
-              : `📍 लोकेशन सेव हो गई: ${talLabel ? talLabel + ', ' : ''}${newLoc.district} (${newLoc.state})`
-          );
-          setTimeout(() => setCreatedToast(null), 4000);
-        }}
-      />
+      {isLocationModalOpen && (
+        <Suspense fallback={null}>
+          <PanIndiaLocationModal
+            isOpen={isLocationModalOpen}
+            onClose={() => setIsLocationModalOpen(false)}
+            currentLocation={userLocation}
+            onLocationSaved={(newLoc) => {
+              setUserLocation(newLoc);
+              const talLabel = newLoc.taluka || newLoc.area || '';
+              setCreatedToast(
+                language === 'EN'
+                  ? `📍 Location saved: ${talLabel ? talLabel + ', ' : ''}${newLoc.district} (${newLoc.state})`
+                  : language === 'GU'
+                  ? `📍 લોકેશન સેવ થઈ ગયું: ${talLabel ? talLabel + ', ' : ''}${newLoc.district} (${newLoc.state})`
+                  : `📍 लोकेशन सेव हो गई: ${talLabel ? talLabel + ', ' : ''}${newLoc.district} (${newLoc.state})`
+              );
+              setTimeout(() => setCreatedToast(null), 4000);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* PWA Mobile App Installation Modal */}
-      <InstallAppModal
-        isOpen={isInstallAppModalOpen}
-        onClose={() => setIsInstallAppModalOpen(false)}
-      />
+      {isInstallAppModalOpen && (
+        <Suspense fallback={null}>
+          <InstallAppModal
+            isOpen={isInstallAppModalOpen}
+            onClose={() => setIsInstallAppModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Post Broadcast Sheet Modal */}
       <AnimatePresence>
         {isPostSheetOpen && (
-          <PostIntentSheet
-            onClose={() => setIsPostSheetOpen(false)}
-            onPostCreated={handlePostCreated}
-          />
+          <Suspense fallback={null}>
+            <PostIntentSheet
+              onClose={() => setIsPostSheetOpen(false)}
+              onPostCreated={handlePostCreated}
+            />
+          </Suspense>
         )}
       </AnimatePresence>
 
@@ -2635,29 +2677,37 @@ export default function HomeScreen({
             >
               {/* Chat Screen Component Container (Single Unified Header inside ChatScreen) */}
               <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
-                <ChatScreen
-                  intent={chatModalIntent}
-                  isModal={true}
-                  onBack={() => setChatModalIntent(null)}
-                  onExpandFullScreen={() => {
-                    const target = chatModalIntent;
-                    setChatModalIntent(null);
-                    onOpenChat(target);
-                  }}
-                  onReport={() => {
-                    setChatModalIntent(null);
-                    window.dispatchEvent(
-                      new CustomEvent('locohelp_open_report_modal', {
-                        detail: {
-                          reportedUserId: chatModalIntent.authorId || (chatModalIntent as any).user_id || '',
-                          reportedUserName: chatModalIntent.authorName || (chatModalIntent as any).author_name || 'Community Member',
-                          reportedPostId: chatModalIntent.id,
-                          reportedPostTitle: chatModalIntent.description
-                        }
-                      })
-                    );
-                  }}
-                />
+                <Suspense
+                  fallback={
+                    <div className="flex-1 flex items-center justify-center bg-white dark:bg-slate-900">
+                      <div className="w-7 h-7 rounded-full border-3 border-indigo-200 border-t-indigo-600 animate-spin" />
+                    </div>
+                  }
+                >
+                  <ChatScreen
+                    intent={chatModalIntent}
+                    isModal={true}
+                    onBack={() => setChatModalIntent(null)}
+                    onExpandFullScreen={() => {
+                      const target = chatModalIntent;
+                      setChatModalIntent(null);
+                      onOpenChat(target);
+                    }}
+                    onReport={() => {
+                      setChatModalIntent(null);
+                      window.dispatchEvent(
+                        new CustomEvent('locohelp_open_report_modal', {
+                          detail: {
+                            reportedUserId: chatModalIntent.authorId || (chatModalIntent as any).user_id || '',
+                            reportedUserName: chatModalIntent.authorName || (chatModalIntent as any).author_name || 'Community Member',
+                            reportedPostId: chatModalIntent.id,
+                            reportedPostTitle: chatModalIntent.description
+                          }
+                        })
+                      );
+                    }}
+                  />
+                </Suspense>
               </div>
             </motion.div>
           </div>

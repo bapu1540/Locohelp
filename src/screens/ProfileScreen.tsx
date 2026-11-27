@@ -827,6 +827,7 @@ export default function ProfileScreen({ onBack, onNavigate, onOpenChat, initialT
   const [uploadErrorMsg, setUploadErrorMsg] = useState<string | null>(null);
   const [photoSavedMsg, setPhotoSavedMsg] = useState<string | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [isSavingSimpleProfile, setIsSavingSimpleProfile] = useState(false);
 
   // -------------------------------------------------------------
   // TAB 1 ACTIONS: SAVE SIMPLE PROFILE & PHOTO
@@ -969,29 +970,7 @@ export default function ProfileScreen({ onBack, onNavigate, onOpenChat, initialT
       updated_at: new Date().toISOString()
     };
 
-    setVerificationStatus(newStatus);
-
-    try {
-      localStorage.setItem(`locohelp_user_profile_${userKey}`, JSON.stringify(profileData));
-      localStorage.setItem('locohelp_profile_name', safeName);
-      localStorage.setItem('locohelp_profile_skills', safeSkills);
-      localStorage.setItem('locohelp_profile_address', safeAddress);
-      localStorage.setItem('locohelp_profile_exp', safeExp);
-      if (profileData.email) localStorage.setItem('locohelp_last_logged_in_email', profileData.email);
-      if (finalSelfie) localStorage.setItem('locohelp_profile_photo', finalSelfie);
-
-      const current = getCurrentUser();
-      mergeAndSaveCurrentUser({
-        ...current,
-        uid: userKey,
-        displayName: safeName || current?.displayName,
-        email: profileData.email || current?.email,
-        phone: cleanPhone || userPhone || current?.phone,
-        photoURL: finalSelfie
-      });
-      window.dispatchEvent(new Event('locohelp_profile_updated'));
-      window.dispatchEvent(new Event('storage'));
-    } catch (e) {}
+    setIsSavingSimpleProfile(true);
 
     try {
       // Parse "Taluka, District, State" from safeAddress if formatted by SmartLocationPicker
@@ -1000,6 +979,19 @@ export default function ProfileScreen({ onBack, onNavigate, onOpenChat, initialT
       const parsedTaluka = addrParts[0] || currentRegLoc.taluka || 'Gandhinagar';
       const parsedDistrict = addrParts[1] || currentRegLoc.district || 'Gandhinagar';
       const parsedState = addrParts[2] || currentRegLoc.state || 'Gujarat';
+
+      await saveUserProfile(
+        {
+          ...profileData,
+          state: parsedState,
+          district: parsedDistrict,
+          city: parsedDistrict,
+          taluka: parsedTaluka,
+          area: parsedTaluka
+        },
+        { throwOnError: true }
+      );
+
       await saveProfileRegisteredLocation({
         state: parsedState,
         district: parsedDistrict,
@@ -1007,25 +999,49 @@ export default function ProfileScreen({ onBack, onNavigate, onOpenChat, initialT
         area: parsedTaluka
       });
 
-      await saveUserProfile({
-        ...profileData,
-        state: parsedState,
-        district: parsedDistrict,
-        city: parsedDistrict,
-        taluka: parsedTaluka,
-        area: parsedTaluka
-      });
-      setVerificationStatus(newStatus);
-    } catch (err) {}
+      try {
+        localStorage.setItem(`locohelp_user_profile_${userKey}`, JSON.stringify(profileData));
+        localStorage.setItem('locohelp_profile_name', safeName);
+        localStorage.setItem('locohelp_profile_skills', safeSkills);
+        localStorage.setItem('locohelp_profile_address', safeAddress);
+        localStorage.setItem('locohelp_profile_exp', safeExp);
+        if (profileData.email) localStorage.setItem('locohelp_last_logged_in_email', profileData.email);
+        if (finalSelfie) localStorage.setItem('locohelp_profile_photo', finalSelfie);
 
-    userFormDirtyRef.current = false;
-    setHasExistingUserProfile(true);
-    setIsEditingUserProfile(false);
-    setIsSavedNotice(true);
-    if (!alreadyApproved) {
-      setShowApprovalNoticeModal(true);
+        const current = getCurrentUser();
+        mergeAndSaveCurrentUser({
+          ...current,
+          uid: userKey,
+          displayName: safeName || current?.displayName,
+          email: profileData.email || current?.email,
+          phone: cleanPhone || userPhone || current?.phone,
+          photoURL: finalSelfie
+        });
+        window.dispatchEvent(new Event('locohelp_profile_updated'));
+        window.dispatchEvent(new Event('storage'));
+      } catch (e) {}
+
+      setVerificationStatus(newStatus);
+      userFormDirtyRef.current = false;
+      setHasExistingUserProfile(true);
+      setIsEditingUserProfile(false);
+      setIsSavedNotice(true);
+      if (!alreadyApproved) {
+        setShowApprovalNoticeModal(true);
+      }
+      setTimeout(() => setIsSavedNotice(false), 4000);
+    } catch (err: any) {
+      setUploadErrorMsg(
+        err?.message ||
+          tr(
+            'Could not save your profile on server. Please check your internet connection and try again.',
+            'आपकी प्रोफाइल सर्वर पर सेव नहीं हो सकी। कृपया इंटरनेट चेक करें और फिर से प्रयास करें।',
+            'તમારી પ્રોફાઈલ સર્વર પર સેવ થઈ શકી નથી. કૃપા કરીને ઈન્ટરનેટ ચેક કરો અને ફરી પ્રયાસ કરો.'
+          )
+      );
+    } finally {
+      setIsSavingSimpleProfile(false);
     }
-    setTimeout(() => setIsSavedNotice(false), 4000);
   };
 
   // -------------------------------------------------------------
@@ -1091,8 +1107,9 @@ export default function ProfileScreen({ onBack, onNavigate, onOpenChat, initialT
     const publicWatermarkedSelfie =
       helperIdFrontDoc || (myHelperProfile as any)?.watermarkedSelfieUrl || (myHelperProfile as any)?.photoUrl || finalDoc;
 
-    const newHelper = saveFreeHelperProfile({
-      id: myHelperProfile?.id,
+    const helperId = myHelperProfile?.id || `helper_${Date.now()}`;
+    const helperDraft = {
+      id: helperId,
       userId: uid || myHelperProfile?.userId,
       email: cleanEmail || myHelperProfile?.email,
       name: sanitizeText(helperName.trim(), 120),
@@ -1114,48 +1131,49 @@ export default function ProfileScreen({ onBack, onNavigate, onOpenChat, initialT
       rawSelfieUrl: adminCleanHelperSelfie || undefined,
       isVerified: wasHelperApproved,
       status: nextHelperStatus,
-    } as any);
-
-    setMyHelperProfile(newHelper);
-    setIsEditingHelperProfile(false);
-    setHasExistingUserProfile(true);
+    };
 
     try {
-      localStorage.setItem('locohelp_my_helper_profile', JSON.stringify(newHelper));
-      if (uid && uid !== 'guest') {
-        const userScopedRaw = localStorage.getItem(`locohelp_user_profile_${uid}`);
-        const userScoped = userScopedRaw ? JSON.parse(userScopedRaw) : {};
-        userScoped.myHelperProfile = newHelper;
-        localStorage.setItem(`locohelp_user_profile_${uid}`, JSON.stringify(userScoped));
-      }
-      window.dispatchEvent(new Event('locohelp_profile_updated'));
-      window.dispatchEvent(new Event('storage'));
-    } catch (e) {}
+      const savedServerHelper = await saveHelper(helperDraft, { throwOnError: true });
+      const mergedHelperInput = {
+        ...helperDraft,
+        ...(savedServerHelper && typeof savedServerHelper === 'object' ? savedServerHelper : {}),
+        id: savedServerHelper?.id || helperId,
+      };
+      const newHelper = saveFreeHelperProfile(mergedHelperInput as any);
 
-    try {
-      const helperId = newHelper.id || `helper_${Date.now()}`;
-      await saveHelper({
-        ...newHelper,
-        id: helperId,
-        area: sanitizeText(helperArea.trim() || parsedHelperTaluka, 150),
-        city: sanitizeText(parsedHelperCity, 100),
-        photoUrl: publicWatermarkedSelfie,
-        watermarkedSelfieUrl: publicWatermarkedSelfie,
-        visitingCardUrl: finalWorkPhoto || '',
-        workPhotoUrl: finalWorkPhoto || '',
-        idDocUrl: adminCleanHelperSelfie,
-        rawSelfieUrl: adminCleanHelperSelfie,
-        isPhonePublic: isHelperPhonePublic,
-        isVerified: wasHelperApproved,
-        status: nextHelperStatus
-      });
+      setMyHelperProfile(newHelper);
+      setIsEditingHelperProfile(false);
+      setHasExistingUserProfile(true);
+
+      try {
+        localStorage.setItem('locohelp_my_helper_profile', JSON.stringify(newHelper));
+        if (uid && uid !== 'guest') {
+          const userScopedRaw = localStorage.getItem(`locohelp_user_profile_${uid}`);
+          const userScoped = userScopedRaw ? JSON.parse(userScopedRaw) : {};
+          userScoped.myHelperProfile = newHelper;
+          localStorage.setItem(`locohelp_user_profile_${uid}`, JSON.stringify(userScoped));
+        }
+        window.dispatchEvent(new Event('locohelp_profile_updated'));
+        window.dispatchEvent(new Event('storage'));
+      } catch (e) {}
+
       setVerificationStatus(nextHelperStatus);
-    } catch (e) {}
-
-    helperFormDirtyRef.current = false;
-    setIsSubmittingHelper(false);
-    if (!wasHelperApproved) {
-      setShowApprovalNoticeModal(true);
+      helperFormDirtyRef.current = false;
+      if (!wasHelperApproved) {
+        setShowApprovalNoticeModal(true);
+      }
+    } catch (err: any) {
+      setHelperErrorMsg(
+        err?.message ||
+          tr(
+            'Could not save your Service Expert profile on server. Please check your connection and try again.',
+            'आपकी सर्विस एक्सपर्ट प्रोफाइल सर्वर पर सेव नहीं हो सकी। कृपया इंटरनेट चेक करें और फिर से प्रयास करें।',
+            'તમારી સર્વિસ એક્સપર્ટ પ્રોફાઈલ સર્વર પર સેવ થઈ શકી નથી. કૃપા કરીને ઈન્ટરનેટ ચેક કરો અને ફરી પ્રયાસ કરો.'
+          )
+      );
+    } finally {
+      setIsSubmittingHelper(false);
     }
   };
 
@@ -1241,47 +1259,66 @@ export default function ProfileScreen({ onBack, onNavigate, onOpenChat, initialT
     };
 
     try {
-      const existingStr = localStorage.getItem('locohelp_registered_shops');
-      const existingShops: RegisteredShop[] = existingStr ? JSON.parse(existingStr) : [];
-      const updatedShops = [newShop, ...existingShops.filter(s => s && s.id && s.id !== shopId && !String(s.id).startsWith('sample_shop_'))];
-      localStorage.setItem('locohelp_registered_shops', JSON.stringify(updatedShops));
-      localStorage.setItem(
-        'locohelp_my_business_profile',
-        JSON.stringify({
+      const savedServerShop = await saveShop(
+        {
           ...newShop,
+          photos: finalPhotos,
+          visitingCardUrl: resolvedBizCardOrPhoto || '',
+          timings: newShop.timings,
+          isPhonePublic: isShopPhonePublic,
+          watermarkedSelfieUrl: finalShopSelfie,
+          idDocumentWatermarked: adminCleanShopSelfie,
+          rawSelfieUrl: adminCleanShopSelfie
+        } as any,
+        { throwOnError: true }
+      );
+
+      const finalSavedShop: RegisteredShop = {
+        ...newShop,
+        ...(savedServerShop && typeof savedServerShop === 'object' ? savedServerShop : {}),
+        id: savedServerShop?.id || shopId,
+      };
+
+      try {
+        const existingStr = localStorage.getItem('locohelp_registered_shops');
+        const existingShops: RegisteredShop[] = existingStr ? JSON.parse(existingStr) : [];
+        const updatedShops = [finalSavedShop, ...existingShops.filter(s => s && s.id && s.id !== finalSavedShop.id && !String(s.id).startsWith('sample_shop_'))];
+        localStorage.setItem('locohelp_registered_shops', JSON.stringify(updatedShops));
+        localStorage.setItem(
+          'locohelp_my_business_profile',
+          JSON.stringify({
+            ...finalSavedShop,
+            visitingCardUrl: resolvedBizCardOrPhoto || '',
+            watermarkedSelfieUrl: finalShopSelfie,
+            idDocumentWatermarked: adminCleanShopSelfie,
+            rawSelfieUrl: adminCleanShopSelfie
+          })
+        );
+        setMyBusinessProfile({
+          ...finalSavedShop,
           visitingCardUrl: resolvedBizCardOrPhoto || '',
           watermarkedSelfieUrl: finalShopSelfie,
           idDocumentWatermarked: adminCleanShopSelfie,
           rawSelfieUrl: adminCleanShopSelfie
-        })
+        } as any);
+        setIsEditingBusiness(false);
+      } catch (e) {}
+
+      shopFormDirtyRef.current = false;
+      setShopSubmitSuccess(true);
+      setTimeout(() => setShopSubmitSuccess(false), 5000);
+    } catch (err: any) {
+      setShopErrorMsg(
+        err?.message ||
+          tr(
+            'Could not save your Business profile on server. Please check your connection and try again.',
+            'आपकी बिज़नेस प्रोफाइल सर्वर पर सेव नहीं हो सकी। कृपया इंटरनेट चेक करें और फिर से प्रयास करें।',
+            'તમારી બિઝનેસ પ્રોફાઈલ સર્વર પર સેવ થઈ શકી નથી. કૃપા કરીને ઈન્ટરનેટ ચેક કરો અને ફરી પ્રયાસ કરો.'
+          )
       );
-      setMyBusinessProfile({
-        ...newShop,
-        visitingCardUrl: resolvedBizCardOrPhoto || '',
-        watermarkedSelfieUrl: finalShopSelfie,
-        idDocumentWatermarked: adminCleanShopSelfie,
-        rawSelfieUrl: adminCleanShopSelfie
-      } as any);
-      setIsEditingBusiness(false);
-    } catch (e) {}
-
-    try {
-      await saveShop({
-        ...newShop,
-        photos: finalPhotos,
-        visitingCardUrl: resolvedBizCardOrPhoto || '',
-        timings: newShop.timings,
-        isPhonePublic: isShopPhonePublic,
-        watermarkedSelfieUrl: finalShopSelfie,
-        idDocumentWatermarked: adminCleanShopSelfie,
-        rawSelfieUrl: adminCleanShopSelfie
-      } as any);
-    } catch (err) {}
-
-    shopFormDirtyRef.current = false;
-    setIsSubmittingShop(false);
-    setShopSubmitSuccess(true);
-    setTimeout(() => setShopSubmitSuccess(false), 5000);
+    } finally {
+      setIsSubmittingShop(false);
+    }
   };
 
   const handleWhatsAppContact = (shop: RegisteredShop) => {
@@ -1665,11 +1702,14 @@ export default function ProfileScreen({ onBack, onNavigate, onOpenChat, initialT
 
                 <button 
                   type="submit" 
-                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold py-3.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-2 text-xs cursor-pointer mt-2"
+                  disabled={isSavingSimpleProfile}
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-extrabold py-3.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-2 text-xs cursor-pointer mt-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
-                    {isSavedNotice
+                    {isSavingSimpleProfile
+                      ? tr('Saving Profile...', 'प्रोफाइल सेव हो रही है...', 'પ્રોફાઈલ સેવ થઈ રહી છે...')
+                      : isSavedNotice
                       ? tr('Profile Saved Successfully!', 'प्रोफाइल सफलतापूर्वक सेव हो गई!', 'પ્રોફાઈલ સફળતાપૂર્વક સેવ થઈ ગઈ!')
                       : tr('Save Personal Profile', 'प्रोफाइल सेव करें', 'પ્રોફાઈલ સેવ કરો')}
                   </span>

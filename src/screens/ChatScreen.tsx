@@ -156,7 +156,7 @@ export default function ChatScreen({ intent, onIntentChange, onBack, onReport, i
       if (!myUid && !myEmail && !myPhone) return;
       await fetch(`/api/intents/${encodeURIComponent(postIdToUse)}/mark-read`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           conversationId: targetConvId,
           helperId: targetHelperId,
@@ -1829,12 +1829,10 @@ export default function ChatScreen({ intent, onIntentChange, onBack, onReport, i
       );
 
       if (targetConvId) {
-        const token = localStorage.getItem('locohelp_token') || '';
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-        if (myUid) headers['x-user-id'] = myUid;
-        if (myEmail) headers['x-user-email'] = myEmail;
-        if (myPhone) headers['x-user-phone'] = myPhone;
+        const headers: Record<string, string> = getAuthHeaders();
+        if (myUid && !headers['x-user-id']) headers['x-user-id'] = myUid;
+        if (myEmail && !headers['x-user-email']) headers['x-user-email'] = myEmail;
+        if (myPhone && !headers['x-user-phone']) headers['x-user-phone'] = myPhone;
 
         const qs = new URLSearchParams();
         if (myUid) qs.set('userId', myUid);

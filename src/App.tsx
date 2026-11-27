@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Screen, Intent } from './types';
 import { LanguageProvider, useLanguage, SUPPORTED_LANGUAGES } from './i18n';
 import { logoutUser, ensureProfileExists, onAuthStateChange, restoreSessionFromServer, getCurrentUser, mergeAndSaveCurrentUser } from './auth';
@@ -6,28 +6,29 @@ import { syncBrowserDataToPostgres, fetchPostConversations, subscribeToRealtimeS
 import { isGuestUser } from './lib/authUtils';
 import { requestAndRegisterFcmToken } from './lib/firebase';
 import LocoHelpLogo from './components/LocoHelpLogo';
-import PanIndiaLocationModal from './components/PanIndiaLocationModal';
-import LoginPromptModal from './components/LoginPromptModal';
 import { getSavedUserLocation, getLocalizedLocationButtonText, UserManualLocation } from './data/panIndiaLocations';
 import { motion, AnimatePresence } from 'motion/react';
 import HomeScreen from './screens/HomeScreen';
-import ChatScreen from './screens/ChatScreen';
-import NotificationsScreen from './screens/NotificationsScreen';
-import ProScreen from './screens/ProScreen';
-import SettingsMenu from './screens/SettingsMenu';
-import GuidelinesScreen from './screens/GuidelinesScreen';
-import PrivacyPolicyScreen from './screens/PrivacyPolicyScreen';
-import RoadmapScreen from './screens/RoadmapScreen';
-import ReportModal from './screens/ReportModal';
-import SearchDirectoryScreen from './screens/SearchDirectoryScreen';
-import ProfileScreen from './screens/ProfileScreen';
-import SupportScreen from './screens/SupportScreen';
-import MeshScreen from './screens/MeshScreen';
-import LeaderboardScreen from './screens/LeaderboardScreen';
-import ProfessionalsScreen from './screens/ProfessionalsScreen';
-import CategoriesScreen from './screens/CategoriesScreen';
-import AdminDashboard from './screens/AdminDashboard';
-import NotFoundScreen from './screens/NotFoundScreen';
+
+const PanIndiaLocationModal = lazy(() => import('./components/PanIndiaLocationModal'));
+const LoginPromptModal = lazy(() => import('./components/LoginPromptModal'));
+const ChatScreen = lazy(() => import('./screens/ChatScreen'));
+const NotificationsScreen = lazy(() => import('./screens/NotificationsScreen'));
+const ProScreen = lazy(() => import('./screens/ProScreen'));
+const SettingsMenu = lazy(() => import('./screens/SettingsMenu'));
+const GuidelinesScreen = lazy(() => import('./screens/GuidelinesScreen'));
+const PrivacyPolicyScreen = lazy(() => import('./screens/PrivacyPolicyScreen'));
+const RoadmapScreen = lazy(() => import('./screens/RoadmapScreen'));
+const ReportModal = lazy(() => import('./screens/ReportModal'));
+const SearchDirectoryScreen = lazy(() => import('./screens/SearchDirectoryScreen'));
+const ProfileScreen = lazy(() => import('./screens/ProfileScreen'));
+const SupportScreen = lazy(() => import('./screens/SupportScreen'));
+const MeshScreen = lazy(() => import('./screens/MeshScreen'));
+const LeaderboardScreen = lazy(() => import('./screens/LeaderboardScreen'));
+const ProfessionalsScreen = lazy(() => import('./screens/ProfessionalsScreen'));
+const CategoriesScreen = lazy(() => import('./screens/CategoriesScreen'));
+const AdminDashboard = lazy(() => import('./screens/AdminDashboard'));
+const NotFoundScreen = lazy(() => import('./screens/NotFoundScreen'));
 import { 
   Smartphone, 
   Monitor, 
@@ -1018,7 +1019,13 @@ function AppContent() {
             </div>
           </div>
         ) : (
-          <>
+          <Suspense
+            fallback={
+              <div className="flex-1 w-full h-full flex items-center justify-center bg-slate-50 dark:bg-slate-900">
+                <div className="w-8 h-8 rounded-full border-3 border-blue-600 border-t-transparent animate-spin" />
+              </div>
+            }
+          >
             {currentScreen === 'home' && (
               <HomeScreen 
                 onNavigate={navigate} 
@@ -1113,7 +1120,7 @@ function AppContent() {
                 }}
               />
             )}
-          </>
+          </Suspense>
         )}
       </main>
 
@@ -1142,42 +1149,52 @@ function AppContent() {
       )}
 
       {/* Global Pan-India Location Modal accessible from the top header on any screen */}
-      <PanIndiaLocationModal
-        isOpen={isGlobalLocationOpen}
-        onClose={() => setIsGlobalLocationOpen(false)}
-        currentLocation={globalUserLocation}
-        onLocationSaved={(newLoc) => {
-          setGlobalUserLocation(newLoc);
-          window.dispatchEvent(new CustomEvent('locohelp_location_changed', { detail: newLoc }));
-        }}
-      />
+      {isGlobalLocationOpen && (
+        <Suspense fallback={null}>
+          <PanIndiaLocationModal
+            isOpen={isGlobalLocationOpen}
+            onClose={() => setIsGlobalLocationOpen(false)}
+            currentLocation={globalUserLocation}
+            onLocationSaved={(newLoc) => {
+              setGlobalUserLocation(newLoc);
+              window.dispatchEvent(new CustomEvent('locohelp_location_changed', { detail: newLoc }));
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Global Login Prompt Modal accessible from the top header 3-dot menu on any screen */}
-      <LoginPromptModal
-        isOpen={isGlobalLoginOpen}
-        onClose={() => setIsGlobalLoginOpen(false)}
-        onGoToLogin={() => navigate('login')}
-        onSuccess={() => {
-          setAuthTick((n) => n + 1);
-          setIsGlobalLoginOpen(false);
-        }}
-        actionTitleEn="Sign In to LocoHelp"
-        actionTitleHi="LocoHelp में लॉगिन करें"
-        actionTitleGu="LocoHelp માં લોગિન કરો"
-      />
+      {isGlobalLoginOpen && (
+        <Suspense fallback={null}>
+          <LoginPromptModal
+            isOpen={isGlobalLoginOpen}
+            onClose={() => setIsGlobalLoginOpen(false)}
+            onGoToLogin={() => navigate('login')}
+            onSuccess={() => {
+              setAuthTick((n) => n + 1);
+              setIsGlobalLoginOpen(false);
+            }}
+            actionTitleEn="Sign In to LocoHelp"
+            actionTitleHi="LocoHelp में लॉगिन करें"
+            actionTitleGu="LocoHelp માં લોગિન કરો"
+          />
+        </Suspense>
+      )}
 
       {/* Modals */}
       {isReportModalOpen && (
-        <ReportModal
-          onClose={() => {
-            setIsReportModalOpen(false);
-            setReportTarget({});
-          }}
-          reportedUserId={reportTarget.reportedUserId}
-          reportedUserName={reportTarget.reportedUserName}
-          reportedPostId={reportTarget.reportedPostId}
-          reportedPostTitle={reportTarget.reportedPostTitle}
-        />
+        <Suspense fallback={null}>
+          <ReportModal
+            onClose={() => {
+              setIsReportModalOpen(false);
+              setReportTarget({});
+            }}
+            reportedUserId={reportTarget.reportedUserId}
+            reportedUserName={reportTarget.reportedUserName}
+            reportedPostId={reportTarget.reportedPostId}
+            reportedPostTitle={reportTarget.reportedPostTitle}
+          />
+        </Suspense>
       )}
     </div>
   );

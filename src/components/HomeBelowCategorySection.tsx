@@ -37,6 +37,11 @@ import {
 import { getAuthenticRatingInfo, isEntityAdminVerified } from '../modules/verification';
 import { CATEGORIES } from '../data/categories';
 import { ProtectedPhotoZoomModal } from './ProtectedSelfieCanvas';
+import {
+  getFavoriteIds,
+  syncFavoritesFromServer,
+  toggleFavoriteProviderSynced,
+} from '../lib/favorites';
 
 export interface HomeBelowCategorySectionProps {
   onNavigate: (screen: Screen) => void;
@@ -228,52 +233,30 @@ export const HomeBelowCategorySection: React.FC<HomeBelowCategorySectionProps> =
       }
     };
     window.addEventListener('locohelp_favorites_updated', syncFavs);
+    syncFavoritesFromServer().then(({ ids }) => setFavoriteIds(ids)).catch(() => {});
     return () => window.removeEventListener('locohelp_favorites_updated', syncFavs);
   }, []);
 
   const toggleFavoriteProvider = (item: ShowcaseProviderItem, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     try {
-      const savedIds: string[] = JSON.parse(
-        localStorage.getItem('locohelp_favorite_helpers') || '[]'
-      );
-      const savedObjs: ShowcaseProviderItem[] = JSON.parse(
-        localStorage.getItem('locohelp_favorite_helper_objects') || '[]'
-      );
-      const exists = savedIds.includes(item.id);
-      let nextIds: string[];
-      let nextObjs: ShowcaseProviderItem[];
-
-      if (exists) {
-        nextIds = savedIds.filter((id) => id !== item.id);
-        nextObjs = savedObjs.filter((obj) => obj && obj.id !== item.id);
-        if (showToast) {
-          showToast(
-            language === 'GU'
-              ? 'પસંદીદામાંથી દૂર કરવામાં આવ્યા'
-              : language === 'HI'
-              ? 'पसंदीदा से हटाया गया'
-              : 'Removed from Favorites'
-          );
-        }
-      } else {
-        nextIds = [...savedIds, item.id];
-        nextObjs = [...savedObjs.filter((obj) => obj && obj.id !== item.id), item];
-        if (showToast) {
-          showToast(
-            language === 'GU'
+      const { isFavorite, ids } = toggleFavoriteProviderSynced(item);
+      setFavoriteIds(ids);
+      if (showToast) {
+        showToast(
+          isFavorite
+            ? language === 'GU'
               ? '❤️ પસંદીદા (Favorites) માં સેવ થઈ ગયું!'
               : language === 'HI'
               ? '❤️ पसंदीदा (Favorites) में सेव हो गया!'
               : '❤️ Saved to Favorites!'
-          );
-        }
+            : language === 'GU'
+            ? 'પસંદીદામાંથી દૂર કરવામાં આવ્યા'
+            : language === 'HI'
+            ? 'पसंदीदा से हटाया गया'
+            : 'Removed from Favorites'
+        );
       }
-
-      localStorage.setItem('locohelp_favorite_helpers', JSON.stringify(nextIds));
-      localStorage.setItem('locohelp_favorite_helper_objects', JSON.stringify(nextObjs));
-      setFavoriteIds(nextIds);
-      window.dispatchEvent(new Event('locohelp_favorites_updated'));
     } catch (err) {
       console.error('Error toggling favorite:', err);
     }
@@ -2648,6 +2631,7 @@ export const HomeBelowCategorySection: React.FC<HomeBelowCategorySectionProps> =
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  const phoneDigits = adForm.phone.replace(/\D/g, '');
                   if (!adForm.businessName.trim() || !adForm.phone.trim()) {
                     if (showToast) {
                       showToast(
@@ -2660,46 +2644,74 @@ export const HomeBelowCategorySection: React.FC<HomeBelowCategorySectionProps> =
                     }
                     return;
                   }
-                  setIsSubmittingAd(true);
-                  const saved = await saveAdBannerOnServer({
-                    businessName: adForm.businessName.trim(),
-                    contactPerson: adForm.contactPerson.trim(),
-                    phone: adForm.phone.trim(),
-                    ownerEmail: adForm.ownerEmail.trim(),
-                    area: adForm.area.trim() || selectedCityName || 'Gandhinagar',
-                    adPlan: adForm.adPlan,
-                    durationDays: adForm.durationDays,
-                    offerTitle:
-                      adForm.offerTitle.trim() || `${adForm.businessName.trim()} - Special Offer`,
-                    description: adForm.description.trim(),
-                    photoUrl: adForm.photoUrl.trim(),
-                  });
-                  setIsSubmittingAd(false);
-                  if (saved) {
-                    setShowPromoteModal(false);
-                    setAdForm({
-                      businessName: '',
-                      contactPerson: '',
-                      phone: '',
-                      ownerEmail: '',
-                      area: '',
-                      adPlan: 'Home Top / Middle Banner Ad',
-                      durationDays: '30 Days',
-                      offerTitle: '',
-                      description: '',
-                      photoUrl: '',
-                    });
+                  if (phoneDigits.length < 10) {
                     if (showToast) {
                       showToast(
                         language === 'GU'
-                          ? '✅ તમારી જાહેરાતની અરજી એડમિન પાસે પહોંચી ગઈ છે!'
+                          ? 'કૃપા કરી માન્ય 10 અંકનો મોબાઇલ નંબર લખો'
                           : language === 'HI'
-                          ? '✅ आपके विज्ञापन का फॉर्म एडमिन के पास भेज दिया गया है!'
-                          : '✅ Your Business Ad request has been sent to Admin!'
+                          ? 'कृपया मान्य 10 अंकों का मोबाइल नंबर लिखें'
+                          : 'Please enter a valid 10-digit mobile number'
                       );
                     }
-                  } else if (showToast) {
-                    showToast('Failed to submit ad request. Please try again.');
+                    return;
+                  }
+                  setIsSubmittingAd(true);
+                  try {
+                    const saved = await saveAdBannerOnServer({
+                      businessName: adForm.businessName.trim(),
+                      contactPerson: adForm.contactPerson.trim(),
+                      phone: adForm.phone.trim(),
+                      ownerEmail: adForm.ownerEmail.trim(),
+                      area: adForm.area.trim() || selectedCityName || 'Gandhinagar',
+                      adPlan: adForm.adPlan,
+                      durationDays: adForm.durationDays,
+                      offerTitle:
+                        adForm.offerTitle.trim() || `${adForm.businessName.trim()} - Special Offer`,
+                      description: adForm.description.trim(),
+                      photoUrl: adForm.photoUrl.trim(),
+                    });
+                    setIsSubmittingAd(false);
+                    if (saved && saved.id) {
+                      setShowPromoteModal(false);
+                      setAdForm({
+                        businessName: '',
+                        contactPerson: '',
+                        phone: '',
+                        ownerEmail: '',
+                        area: '',
+                        adPlan: 'Home Top / Middle Banner Ad',
+                        durationDays: '30 Days',
+                        offerTitle: '',
+                        description: '',
+                        photoUrl: '',
+                      });
+                      if (showToast) {
+                        showToast(
+                          language === 'GU'
+                            ? '✅ તમારી જાહેરાતની અરજી એડમિન પાસે પહોંચી ગઈ છે!'
+                            : language === 'HI'
+                            ? '✅ आपके विज्ञापन का फॉर्म एडमिन के पास भेज दिया गया है!'
+                            : '✅ Your Business Ad request has been sent to Admin!'
+                        );
+                      }
+                    } else if (showToast) {
+                      showToast(
+                        language === 'GU'
+                          ? 'જાહેરાત સબમિટ કરવામાં ભૂલ આવી. ફરી પ્રયાસ કરો.'
+                          : 'Failed to submit ad request. Please try again.'
+                      );
+                    }
+                  } catch (err: any) {
+                    setIsSubmittingAd(false);
+                    if (showToast) {
+                      showToast(
+                        err?.message ||
+                          (language === 'GU'
+                            ? 'જાહેરાત સબમિટ કરવામાં ભૂલ આવી. ફરી પ્રયાસ કરો.'
+                            : 'Failed to submit ad request. Please try again.')
+                      );
+                    }
                   }
                 }}
                 style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '10px' }}

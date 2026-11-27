@@ -5,6 +5,7 @@ import { Intent } from '../types';
 import { useLanguage } from '../i18n';
 import { getCurrentUser, getUserIdentitySet, isMessageSentByUser } from '../auth';
 import {
+  getAuthHeaders,
   subscribeToRealtimeStream,
   getLocalChatReadTimestamps,
   getLocalUserDeletedChatsMap,
@@ -199,9 +200,7 @@ export default function PostResponsesModal({
         initialLoad = false;
       }
       try {
-        const token = localStorage.getItem('locohelp_token') || '';
-        const headers: Record<string, string> = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const headers = getAuthHeaders();
 
         const [convRes, msgsRes] = await Promise.all([
           fetch(
@@ -372,9 +371,7 @@ export default function PostResponsesModal({
         window.dispatchEvent(new CustomEvent('locohelp_responses_seen', { detail: { intentId: intent.id, seenCount: respCount } }));
         window.dispatchEvent(new CustomEvent('locohelp_chat_read_updated', { detail: { postId: intent.id, conversationId: convId } }));
       } catch {}
-      const token = localStorage.getItem('locohelp_token') || '';
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const headers = getAuthHeaders();
       fetch(`/api/intents/${encodeURIComponent(intent.id)}/mark-read`, {
         method: 'POST',
         headers,

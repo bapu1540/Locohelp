@@ -219,8 +219,8 @@ export default function FreeHelperRegisterModal({
     const publicWatermarkedSelfie =
       formIdDoc || (existingProfile as any)?.watermarkedSelfieUrl || effectiveSelfie;
 
-    const newHelper = saveFreeHelperProfile({
-      id: existingProfile?.id,
+    const helperDraft = {
+      id: existingProfile?.id || `helper_${Date.now()}`,
       userId: uid || existingProfile?.userId,
       email: userEmail,
       name: formName.trim(),
@@ -228,6 +228,7 @@ export default function FreeHelperRegisterModal({
       customCategoryName: formCategory === 'other' ? trimmedCustom : '',
       phone: linkedPhone,
       isPhonePublic,
+      website_url_hp: hpWebsiteUrl,
       skills: skillsList,
       area: formArea.trim() || 'Local Area',
       city: formCity.trim() || undefined,
@@ -245,41 +246,44 @@ export default function FreeHelperRegisterModal({
       rawSelfieUrl: adminCleanSelfie,
       isVerified: wasAlreadyApproved,
       status: nextStatus
-    } as any);
-
-    setExistingProfile(newHelper);
-    setIsEditing(false);
+    };
 
     try {
-      localStorage.setItem('locohelp_my_helper_profile', JSON.stringify(newHelper));
-      if (uid && uid !== 'guest') {
-        const scopedRaw = localStorage.getItem(`locohelp_user_profile_${uid}`);
-        const scoped = scopedRaw ? JSON.parse(scopedRaw) : {};
-        scoped.myHelperProfile = newHelper;
-        scoped.isPhonePublic = isPhonePublic;
-        localStorage.setItem(`locohelp_user_profile_${uid}`, JSON.stringify(scoped));
+      const savedServerHelper = await saveHelper(helperDraft, { throwOnError: true });
+      const newHelper = saveFreeHelperProfile({
+        ...helperDraft,
+        ...(savedServerHelper && typeof savedServerHelper === 'object' ? savedServerHelper : {}),
+        id: savedServerHelper?.id || helperDraft.id,
+      } as any);
+
+      setExistingProfile(newHelper);
+      setIsEditing(false);
+
+      try {
+        localStorage.setItem('locohelp_my_helper_profile', JSON.stringify(newHelper));
+        if (uid && uid !== 'guest') {
+          const scopedRaw = localStorage.getItem(`locohelp_user_profile_${uid}`);
+          const scoped = scopedRaw ? JSON.parse(scopedRaw) : {};
+          scoped.myHelperProfile = newHelper;
+          scoped.isPhonePublic = isPhonePublic;
+          localStorage.setItem(`locohelp_user_profile_${uid}`, JSON.stringify(scoped));
+        }
+      } catch (e) {}
+
+      if (onSuccess) {
+        onSuccess(newHelper);
       }
-    } catch (e) {}
-
-    try {
-      await saveHelper({
-        ...newHelper,
-        isPhonePublic,
-        website_url_hp: hpWebsiteUrl,
-        photoUrl: publicWatermarkedSelfie || undefined,
-        watermarkedSelfieUrl: publicWatermarkedSelfie || undefined,
-        visitingCardUrl: formPhotoUrl || '',
-        workPhotoUrl: formPhotoUrl || '',
-        idDocUrl: adminCleanSelfie,
-        rawSelfieUrl: adminCleanSelfie,
-        isVerified: wasAlreadyApproved,
-        status: nextStatus
-      });
-    } catch (e) {}
-
-    setIsSubmitting(false);
-    if (onSuccess) {
-      onSuccess(newHelper);
+    } catch (err: any) {
+      setFileError(
+        err?.message ||
+          tr(
+            'Could not save your Service Expert profile on server. Please check your connection and try again.',
+            'आपकी सर्विस एक्सपर्ट प्रोफाइल सर्वर पर सेव नहीं हो सकी। कृपया इंटरनेट चेक करें और फिर से प्रयास करें।',
+            'તમારી સર્વિસ એક્સપર્ટ પ્રોફાઈલ સર્વર પર સેવ થઈ શકી નથી. કૃપા કરીને ઈન્ટરનેટ ચેક કરો અને ફરી પ્રયાસ કરો.'
+          )
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

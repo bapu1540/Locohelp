@@ -320,6 +320,7 @@ export default function AdBannerSection({ onOpenChat, categoryImages: propCatego
   const handleAdInquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setInquiryError(null);
+    const phoneDigits = adForm.phone.replace(/\D/g, '');
     if (!adForm.businessName.trim() || !adForm.phone.trim()) {
       setInquiryError(
         language === 'GU'
@@ -327,6 +328,16 @@ export default function AdBannerSection({ onOpenChat, categoryImages: propCatego
           : language === 'HI'
           ? 'कृपया व्यवसाय का नाम और मोबाइल नंबर लिखें'
           : 'Please enter Business Name and Mobile Number'
+      );
+      return;
+    }
+    if (phoneDigits.length < 10) {
+      setInquiryError(
+        language === 'GU'
+          ? 'કૃપા કરી માન્ય 10 અંકનો મોબાઇલ નંબર લખો'
+          : language === 'HI'
+          ? 'कृपया मान्य 10 अंकों का मोबाइल नंबर लिखें'
+          : 'Please enter a valid 10-digit mobile number'
       );
       return;
     }
@@ -344,7 +355,7 @@ export default function AdBannerSection({ onOpenChat, categoryImages: propCatego
         description: adForm.description.trim()
       });
       setIsSubmittingInquiry(false);
-      if (saved) {
+      if (saved && saved.id) {
         setInquirySuccess(true);
         setAdForm({
           businessName: '',
@@ -365,15 +376,20 @@ export default function AdBannerSection({ onOpenChat, categoryImages: propCatego
         setInquiryError(
           language === 'GU'
             ? 'ફોર્મ સબમિટ કરવામાં ભૂલ થઈ. ફરી પ્રયાસ કરો.'
+            : language === 'HI'
+            ? 'फॉर्म सबमिट करने में त्रुटि हुई। कृपया पुनः प्रयास करें।'
             : 'Failed to submit ad request. Please try again.'
         );
       }
-    } catch {
+    } catch (err: any) {
       setIsSubmittingInquiry(false);
       setInquiryError(
-        language === 'GU'
-          ? 'ફોર્મ સબમિટ કરવામાં ભૂલ થઈ. ફરી પ્રયાસ કરો.'
-          : 'Failed to submit ad request. Please try again.'
+        err?.message ||
+          (language === 'GU'
+            ? 'ફોર્મ સબમિટ કરવામાં ભૂલ થઈ. ફરી પ્રયાસ કરો.'
+            : language === 'HI'
+            ? 'फॉर्म सबमिट करने में त्रुटि हुई। कृपया पुनः प्रयास करें।'
+            : 'Failed to submit ad request. Please try again.')
       );
     }
   };

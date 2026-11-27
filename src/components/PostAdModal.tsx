@@ -145,18 +145,25 @@ export default function PostAdModal({ isOpen, onClose, onAdCreated }: PostAdModa
 
     try {
       const { createAdOnServer } = await import('../api');
-      await createAdOnServer(newAd);
-    } catch (err) {}
-
-    setTimeout(() => {
+      const savedAd = await createAdOnServer(newAd);
       setIsSubmitting(false);
       setSuccess(true);
-      if (onAdCreated) onAdCreated(newAd);
+      if (onAdCreated) onAdCreated(savedAd || newAd);
       setTimeout(() => {
         setSuccess(false);
         onClose();
       }, 1200);
-    }, 400);
+    } catch (err: any) {
+      setIsSubmitting(false);
+      setUploadError(
+        err?.message ||
+          tr(
+            'Failed to submit ad request. Please try again.',
+            'विज्ञापन सबमिट करने में त्रुटि हुई। कृपया पुनः प्रयास करें।',
+            'જાહેરાત સબમિટ કરવામાં ભૂલ આવી. કૃપા કરીને ફરી પ્રયાસ કરો.'
+          )
+      );
+    }
   };
 
   return (

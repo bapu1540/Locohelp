@@ -1,10 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, BadgeCheck, Star, MapPin, Wrench } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Star, MapPin, Wrench, Heart } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useLanguage } from '../i18n';
 import { getFreeHelperProfiles, FreeHelperProfile, CATEGORIES, getCategoryName } from '../data/categories';
 import { getHelpers } from '../auth';
 import { getAuthenticRatingInfo, isEntityAdminVerified } from '../modules/verification';
+import {
+  getFavoriteIds,
+  syncFavoritesFromServer,
+  toggleFavoriteProviderSynced,
+  buildFavoriteItemFromHelper,
+} from '../lib/favorites';
 
 interface ProfessionalsScreenProps {
   onBack: () => void;
@@ -15,6 +21,7 @@ export default function ProfessionalsScreen({ onBack, onHire }: ProfessionalsScr
   const { language } = useLanguage();
   const [helpers, setHelpers] = useState<FreeHelperProfile[]>(() => getFreeHelperProfiles(false));
   const [selectedCat, setSelectedCat] = useState<string>('All');
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => getFavoriteIds());
 
   useEffect(() => {
     getHelpers(false).then(list => {
@@ -22,6 +29,10 @@ export default function ProfessionalsScreen({ onBack, onHire }: ProfessionalsScr
         setHelpers(getFreeHelperProfiles(false));
       }
     }).catch(() => {});
+    const syncFavs = () => setFavoriteIds(getFavoriteIds());
+    window.addEventListener('locohelp_favorites_updated', syncFavs);
+    syncFavoritesFromServer().then(({ ids }) => setFavoriteIds(ids)).catch(() => {});
+    return () => window.removeEventListener('locohelp_favorites_updated', syncFavs);
   }, []);
 
   const filtered = helpers.filter(p => {
@@ -101,6 +112,24 @@ export default function ProfessionalsScreen({ onBack, onHire }: ProfessionalsScr
                         <p className="text-xs font-bold text-slate-500 dark:text-slate-400">{catLabel}</p>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const { ids } = toggleFavoriteProviderSynced(
+                          buildFavoriteItemFromHelper(pro, catLabel)
+                        );
+                        setFavoriteIds(ids);
+                      }}
+                      aria-label={favoriteIds.includes(pro.id) ? 'Remove from Favorites' : 'Save to Favorites'}
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-all active:scale-90 cursor-pointer shrink-0 ${
+                        favoriteIds.includes(pro.id)
+                          ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700 text-rose-500'
+                          : 'bg-slate-50 dark:bg-slate-700/70 border-slate-200 dark:border-slate-600 text-slate-400 hover:text-rose-500 hover:border-rose-200'
+                      }`}
+                    >
+                      <Heart className={`w-4 h-4 ${favoriteIds.includes(pro.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
+                    </button>
                   </div>
 
                   <div className="flex items-center gap-4 mb-4 mt-4">

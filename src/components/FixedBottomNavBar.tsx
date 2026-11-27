@@ -30,6 +30,12 @@ import { Screen, Intent } from '../types';
 import { isGuestUser } from '../lib/authUtils';
 import { getCurrentUser, getUserIdentitySet } from '../auth';
 import {
+  getFavoriteIds,
+  getFavoriteObjects,
+  syncFavoritesFromServer,
+  removeFavoriteProviderSynced,
+} from '../lib/favorites';
+import {
   fetchLiveIntents,
   getCachedLiveIntents,
   fetchPostConversations,
@@ -651,10 +657,8 @@ export default function FixedBottomNavBar({
 
   const refreshFavorites = () => {
     try {
-      const savedIds: string[] = JSON.parse(localStorage.getItem('locohelp_favorite_helpers') || '[]');
-      const savedObjs: ShowcaseProviderItem[] = JSON.parse(
-        localStorage.getItem('locohelp_favorite_helper_objects') || '[]'
-      );
+      const savedIds = getFavoriteIds();
+      const savedObjs = getFavoriteObjects();
       const map = new Map<string, ShowcaseProviderItem>();
       savedObjs.forEach(item => {
         if (item && item.id && savedIds.includes(item.id)) {
@@ -675,26 +679,28 @@ export default function FixedBottomNavBar({
   useEffect(() => {
     if (activeBottomModal === 'favorites') {
       refreshFavorites();
+      syncFavoritesFromServer(true).then(() => refreshFavorites()).catch(() => {});
     }
   }, [activeBottomModal]);
 
   useEffect(() => {
+    refreshFavorites();
+    syncFavoritesFromServer().then(() => refreshFavorites()).catch(() => {});
+    const onAuthChanged = () => {
+      syncFavoritesFromServer(true).then(() => refreshFavorites()).catch(() => {});
+    };
     window.addEventListener('locohelp_favorites_updated', refreshFavorites);
-    return () => window.removeEventListener('locohelp_favorites_updated', refreshFavorites);
+    window.addEventListener('locohelp_auth_changed', onAuthChanged);
+    return () => {
+      window.removeEventListener('locohelp_favorites_updated', refreshFavorites);
+      window.removeEventListener('locohelp_auth_changed', onAuthChanged);
+    };
   }, []);
 
   const removeFavorite = (id: string) => {
     try {
-      const savedIds: string[] = JSON.parse(localStorage.getItem('locohelp_favorite_helpers') || '[]');
-      const savedObjs: ShowcaseProviderItem[] = JSON.parse(
-        localStorage.getItem('locohelp_favorite_helper_objects') || '[]'
-      );
-      const nextIds = savedIds.filter(x => x !== id);
-      const nextObjs = savedObjs.filter(x => x.id !== id);
-      localStorage.setItem('locohelp_favorite_helpers', JSON.stringify(nextIds));
-      localStorage.setItem('locohelp_favorite_helper_objects', JSON.stringify(nextObjs));
-      setFavoriteProviders(nextObjs);
-      window.dispatchEvent(new CustomEvent('locohelp_favorites_updated'));
+      const { items } = removeFavoriteProviderSynced(id);
+      setFavoriteProviders(items);
     } catch {}
   };
 

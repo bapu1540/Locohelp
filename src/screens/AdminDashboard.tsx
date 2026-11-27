@@ -5934,9 +5934,14 @@ export default function AdminDashboard({ onBack, showToast: externalShowToast }:
                                   if (added.length > 0) {
                                     const nextPhotos = [...existingPhotos, ...added];
                                     const updatedAd = { ...ad, photos: nextPhotos, photoUrl: nextPhotos[0] };
-                                    await createAdOnServer(updatedAd);
-                                    setAds(prev => prev.map(a => (a.id === ad.id ? updatedAd : a)));
-                                    showToast(`✅ Added ${added.length} new photo(s)! Total ${nextPhotos.length} auto-scrolling photos.`);
+                                    try {
+                                      const saved = await createAdOnServer(updatedAd);
+                                      const merged = saved && saved.id ? { ...updatedAd, ...saved } : updatedAd;
+                                      setAds(prev => prev.map(a => (a.id === ad.id ? merged : a)));
+                                      showToast(`✅ Added ${added.length} new photo(s)! Total ${nextPhotos.length} auto-scrolling photos.`);
+                                    } catch (err: any) {
+                                      showToast(`❌ ${err?.message || 'Failed to save photos on server. Please try again.'}`);
+                                    }
                                   }
                                   e.target.value = '';
                                 }}
@@ -7484,11 +7489,17 @@ export default function AdminDashboard({ onBack, showToast: externalShowToast }:
                     destinationUrl: adDestinationUrl.trim(),
                     initialMessage: `Namaste ${adBusinessName.trim()}!`
                   };
-                  await createAdOnServer(newAd);
-                  setAds(prev => [newAd, ...prev]);
-                  setIsSubmittingAd(false);
-                  setIsCreateAdModalOpen(false);
-                  showToast(`✅ Ad Banner saved with ${finalAdPhotos.length} auto-scrolling photo(s)!`);
+                  try {
+                    const saved = await createAdOnServer(newAd);
+                    const finalSavedAd = saved && saved.id ? { ...newAd, ...saved } : newAd;
+                    setAds(prev => [finalSavedAd, ...prev]);
+                    setIsCreateAdModalOpen(false);
+                    showToast(`✅ Ad Banner saved with ${finalAdPhotos.length} auto-scrolling photo(s)!`);
+                  } catch (err: any) {
+                    showToast(`❌ ${err?.message || 'Failed to save Ad Banner on server. Please try again.'}`);
+                  } finally {
+                    setIsSubmittingAd(false);
+                  }
                 }}
                 className="p-6 overflow-y-auto space-y-3.5 text-xs"
               >

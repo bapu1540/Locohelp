@@ -104,6 +104,12 @@ import {
 import { getAuthenticRatingInfo, isEntityAdminVerified } from '../modules/verification';
 import { ProtectedPhotoZoomModal } from '../components/ProtectedSelfieCanvas';
 import UsedItemsMarketplaceSection, { isUsedItemCategoryId } from '../components/UsedItemsMarketplaceSection';
+import {
+  getFavoriteIds,
+  syncFavoritesFromServer,
+  toggleFavoriteProviderSynced,
+  buildFavoriteItemFromHelper,
+} from '../lib/favorites';
 
 interface CategoriesScreenProps {
   onBack?: () => void;
@@ -497,6 +503,14 @@ export default function CategoriesScreen({
   );
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
   const [isLoginPromptOpen, setIsLoginPromptOpen] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => getFavoriteIds());
+
+  useEffect(() => {
+    const syncFavs = () => setFavoriteIds(getFavoriteIds());
+    window.addEventListener('locohelp_favorites_updated', syncFavs);
+    syncFavoritesFromServer().then(({ ids }) => setFavoriteIds(ids)).catch(() => {});
+    return () => window.removeEventListener('locohelp_favorites_updated', syncFavs);
+  }, []);
   const [sellUsedItemTrigger, setSellUsedItemTrigger] = useState(0);
   const [reportTarget, setReportTarget] = useState<{
     reportedUserId?: string;
@@ -1419,18 +1433,44 @@ export default function CategoriesScreen({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => setReviewModalHelper(helper)}
-                          title={tr('View & Add Customer Reviews', 'रेटिंग और रिव्यू देखें/दें', 'રેટિંગ અને રિવ્યુ જુઓ/આપો')}
-                          className="flex items-center gap-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 px-2.5 py-1 rounded-lg text-xs font-extrabold shrink-0 cursor-pointer border border-amber-300/50"
-                        >
-                          <Star className={`w-3.5 h-3.5 ${ratingInfo.hasReviews ? 'fill-amber-500 text-amber-500' : 'text-amber-500'}`} />
-                          <span>{ratingInfo.ratingText}</span>
-                          <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                            ({ratingInfo.reviewCount})
-                          </span>
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const roleLabel =
+                                helper.categoryId === 'other' && helper.customCategoryName
+                                  ? helper.customCategoryName
+                                  : getCategoryName(catObj, language);
+                              const { ids } = toggleFavoriteProviderSynced(
+                                buildFavoriteItemFromHelper(helper, roleLabel)
+                              );
+                              setFavoriteIds(ids);
+                            }}
+                            aria-label={favoriteIds.includes(helper.id) ? tr('Remove from Favorites', 'पसंदीदा से हटाएं', 'પસંદીદામાંથી દૂર કરો') : tr('Save to Favorites', 'पसंदीदा में सेव करें', 'પસંદીદામાં ઉમેરો')}
+                            title={favoriteIds.includes(helper.id) ? tr('Remove from Favorites', 'पसंदीदा से हटाएं', 'પસંદીદામાંથી દૂર કરો') : tr('Save to Favorites', 'पसंदीदा में सेव करें', 'પસંદીદામાં ઉમેરો')}
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center border transition-all active:scale-90 cursor-pointer ${
+                              favoriteIds.includes(helper.id)
+                                ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700 text-rose-500'
+                                : 'bg-slate-50 dark:bg-slate-700/70 border-slate-200 dark:border-slate-600 text-slate-400 hover:text-rose-500 hover:border-rose-200'
+                            }`}
+                          >
+                            <Heart className={`w-4 h-4 ${favoriteIds.includes(helper.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setReviewModalHelper(helper)}
+                            title={tr('View & Add Customer Reviews', 'रेटिंग और रिव्यू देखें/दें', 'રેટિંગ અને રિવ્યુ જુઓ/આપો')}
+                            className="flex items-center gap-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 px-2.5 py-1 rounded-lg text-xs font-extrabold shrink-0 cursor-pointer border border-amber-300/50"
+                          >
+                            <Star className={`w-3.5 h-3.5 ${ratingInfo.hasReviews ? 'fill-amber-500 text-amber-500' : 'text-amber-500'}`} />
+                            <span>{ratingInfo.ratingText}</span>
+                            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                              ({ratingInfo.reviewCount})
+                            </span>
+                          </button>
+                        </div>
                       </div>
 
                       {/* Skills chips & Visiting Card Badge */}
