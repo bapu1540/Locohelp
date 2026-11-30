@@ -522,6 +522,34 @@ export default function PrivacyPolicyScreen({ onBack }: PrivacyPolicyScreenProps
             </button>
           </div>
         </div>
+
+        {/* Section 5: Child Safety Standards & CSAE Zero-Tolerance Policy */}
+        <div className="p-5 sm:p-6 rounded-3xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-900/60 shadow-xs space-y-3">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-5 h-5 text-rose-600 shrink-0" />
+            <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+              {tr(
+                '5. Child Safety Standards (CSAE & CSAM Zero-Tolerance Policy)',
+                '5. बाल सुरक्षा मानक (CSAE एवं CSAM ज़ीरो-टॉलरेंस नीति)',
+                '5. બાળ સુરક્ષા ધોરણો (CSAE અને CSAM ઝીરો-ટોલરન્સ નીતિ)'
+              )}
+            </h3>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+            {tr(
+              'Locohelp (com.locohelp.app), developed by PUSHPABEN BABUBHAI KOTVAL, strictly prohibits Child Sexual Abuse and Exploitation (CSAE) and Child Sexual Abuse Material (CSAM). Users can report any concern in-app via the Report option or contact our Child Safety Point of Contact at support@locohelp.com. Violating content is immediately removed, accounts are permanently banned, and confirmed incidents are reported to relevant authorities under applicable laws (including the POCSO Act, IT Act, cybercrime.gov.in, and NCMEC).',
+              'Locohelp (com.locohelp.app), डेवलपर PUSHPABEN BABUBHAI KOTVAL द्वारा संचालित, बाल यौन शोषण और दुर्व्यवहार (CSAE) तथा CSAM पर पूर्ण प्रतिबंध लगाता है। उपयोगकर्ता ऐप के अंदर Report विकल्प या support@locohelp.com पर तुरंत शिकायत कर सकते हैं। नियम तोड़ने वाली सामग्री हटाई जाती है, अकाउंट स्थायी रूप से बैन किया जाता है और कानून के अनुसार संबंधित अधिकारियों को रिपोर्ट किया जाता है।',
+              'Locohelp (com.locohelp.app), ડેવલપર PUSHPABEN BABUBHAI KOTVAL દ્વારા સંચાલિત, બાળ જાતીય શોષણ અને દુરુપયોગ (CSAE) તથા CSAM પર સંપૂર્ણ પ્રતિબંધ મૂકે છે. વપરાશકર્તાઓ એપની અંદર Report વિકલ્પ દ્વારા અથવા support@locohelp.com પર તરત ફરિયાદ કરી શકે છે. નિયમ ભંગ કરનાર કન્ટેન્ટ તાત્કાલિક હટાવી એકાઉન્ટ કાયમી બંધ કરવામાં આવે છે અને કાયદા મુજબ સત્તાવાળાઓને જાણ કરવામાં આવે છે.'
+            )}
+          </p>
+          <a
+            href="/child-safety"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow-sm transition-colors"
+          >
+            <span>{tr('View Full Child Safety Standards Page', 'पूर्ण बाल सुरक्षा मानक पेज देखें', 'સંપૂર્ણ બાળ સુરક્ષા ધોરણો પેજ જુઓ')}</span>
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+          </a>
+        </div>
       </div>
     </div>
   );

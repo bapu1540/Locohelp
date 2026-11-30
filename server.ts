@@ -19990,6 +19990,11 @@ async function startServer() {
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
+  <url>
+    <loc>https://www.locohelp.com/child-safety</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
 </urlset>`;
 
   const FALLBACK_ROBOTS_TXT = `User-agent: *
@@ -19999,6 +20004,233 @@ Disallow: /api/
 Sitemap: https://www.locohelp.com/sitemap.xml
 Sitemap: https://locohelp.com/sitemap.xml
 `;
+
+  const CHILD_SAFETY_STANDARDS_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Child Safety Standards &amp; CSAE Policy – Locohelp (com.locohelp.app)</title>
+  <meta name="description" content="Official Child Safety Standards and zero-tolerance policy against Child Sexual Abuse and Exploitation (CSAE) and CSAM for Locohelp (com.locohelp.app), published by PUSHPABEN BABUBHAI KOTVAL." />
+  <link rel="canonical" href="https://www.locohelp.com/child-safety" />
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      line-height: 1.65;
+    }
+    .header {
+      background: #0f172a;
+      color: #ffffff;
+      padding: 28px 20px;
+      border-bottom: 4px solid #2563eb;
+    }
+    .header-inner {
+      max-width: 860px;
+      margin: 0 auto;
+    }
+    .badge {
+      display: inline-block;
+      background: #1d4ed8;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0 0 8px 0;
+      font-size: 28px;
+      line-height: 1.25;
+    }
+    .subtitle {
+      margin: 0;
+      color: #cbd5e1;
+      font-size: 14px;
+    }
+    main {
+      max-width: 860px;
+      margin: 28px auto 48px;
+      padding: 0 20px;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 24px;
+      margin-bottom: 18px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .alert-card {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+    }
+    h2 {
+      margin: 0 0 10px 0;
+      font-size: 19px;
+      color: #0f172a;
+    }
+    p {
+      margin: 0 0 12px 0;
+      font-size: 15px;
+      color: #334155;
+    }
+    p:last-child { margin-bottom: 0; }
+    ul {
+      margin: 8px 0 0 0;
+      padding-left: 20px;
+      color: #334155;
+      font-size: 15px;
+    }
+    li { margin-bottom: 8px; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .meta-item {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+    .meta-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #64748b;
+      margin-bottom: 3px;
+    }
+    .contact-box {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-top: 12px;
+    }
+    a { color: #1d4ed8; font-weight: 600; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer {
+      text-align: center;
+      color: #64748b;
+      font-size: 13px;
+      padding: 0 20px 40px;
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <span class="badge">Official Safety Policy</span>
+      <h1>Child Safety Standards &amp; CSAE Prevention Policy</h1>
+      <p class="subtitle">Published for <strong>Locohelp</strong> (Google Play Package: <code>com.locohelp.app</code>) &bull; Developer: <strong>PUSHPABEN BABUBHAI KOTVAL</strong></p>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. App &amp; Developer Identification</h2>
+      <p>These Child Safety Standards apply to the mobile application and web platform <strong>Locohelp</strong> (also styled as LocoHelp), available on Google Play under package ID <strong>com.locohelp.app</strong> and on the web at <a href="https://www.locohelp.com">https://www.locohelp.com</a>.</p>
+      <div class="meta-grid">
+        <div class="meta-item">
+          <span class="meta-label">App Name (Google Play)</span>
+          <strong>Locohelp</strong>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Package ID</span>
+          <strong>com.locohelp.app</strong>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Developer Name (Google Play)</span>
+          <strong>PUSHPABEN BABUBHAI KOTVAL</strong>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Child Safety Point of Contact</span>
+          <a href="mailto:support@locohelp.com">support@locohelp.com</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="card alert-card">
+      <h2>2. Zero-Tolerance Policy Against CSAE &amp; CSAM</h2>
+      <p><strong>Locohelp</strong> maintains an absolute <strong>zero-tolerance policy</strong> against <strong>Child Sexual Abuse and Exploitation (CSAE)</strong> and <strong>Child Sexual Abuse Material (CSAM)</strong>. Our platform is strictly intended for adult citizens aged <strong>18 years and older</strong> for hyper-local community help, local service listings, and neighborhood jobs.</p>
+      <p>The following conduct and content are strictly prohibited anywhere on Locohelp (including broadcast posts, private 1-on-1 chat messages, user profiles, shop/service listings, job posts, and uploaded images or files):</p>
+      <ul>
+        <li>Any depiction, creation, solicitation, storage, sharing, or distribution of <strong>Child Sexual Abuse Material (CSAM)</strong> or sexualized imagery involving minors (anyone under 18 years of age).</li>
+        <li><strong>Child Sexual Abuse and Exploitation (CSAE)</strong> in any form, including online grooming, sexual solicitation of minors, sextortion, coercion, or trafficking of children.</li>
+        <li>Facilitating, encouraging, or linking to external websites, messaging groups, or services that promote CSAE or CSAM.</li>
+        <li>Impersonating a minor or attempting to contact minors through the platform.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>3. In-App Reporting &amp; User Safety Controls</h2>
+      <p><strong>Locohelp</strong> provides built-in, easy-to-use in-app mechanisms allowing any user to immediately report child safety concerns, abusive messages, suspicious posts, or inappropriate profiles:</p>
+      <ul>
+        <li><strong>Report Posts &amp; Users:</strong> Users can tap the in-app <strong>Report</strong> button on broadcast posts, profiles, or inside any 1-on-1 chat conversation to flag CSAE, CSAM, or safety violations directly to our moderation team.</li>
+        <li><strong>Block &amp; Privacy Controls:</strong> Private 1-on-1 replies are strictly isolated between participants, phone numbers are hidden by default, and users can immediately block or report offending accounts.</li>
+        <li><strong>Direct Email Escalation:</strong> Any user, parent, guardian, or member of the public can report a child safety concern directly to our Child Safety Point of Contact at <a href="mailto:support@locohelp.com?subject=URGENT%20Child%20Safety%20%2F%20CSAE%20Report%20-%20Locohelp">support@locohelp.com</a>.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>4. How We Address &amp; Enforce Against CSAM and CSAE</h2>
+      <p>Upon detecting or receiving a report of suspected CSAM or CSAE on <strong>Locohelp</strong>, our safety and administration team takes swift, decisive action:</p>
+      <ul>
+        <li><strong>Immediate Review &amp; Content Removal:</strong> Suspected CSAM or CSAE reports are prioritized for urgent review (within 24 hours, and immediately upon discovery). Confirmed violating posts, messages, attachments, and profiles are removed promptly.</li>
+        <li><strong>Permanent Account Termination:</strong> Accounts involved in CSAE or CSAM are permanently banned and blocked from accessing Locohelp.</li>
+        <li><strong>Preservation &amp; Mandatory Reporting to Authorities:</strong> In accordance with applicable child safety laws, we preserve relevant account and incident evidence and report confirmed CSAM/CSAE incidents to appropriate law enforcement and regional/international child protection authorities, including:
+          <ul>
+            <li>India's National Cyber Crime Reporting Portal (<a href="https://cybercrime.gov.in" rel="noopener noreferrer">cybercrime.gov.in</a> / National Helpline 1930) and local law enforcement authorities.</li>
+            <li>The National Center for Missing &amp; Exploited Children (<a href="https://www.missingkids.org/gethelpnow/cybertipline" rel="noopener noreferrer">NCMEC CyberTipline</a>), where applicable.</li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>5. Compliance with Child Safety Laws &amp; Regulations</h2>
+      <p><strong>PUSHPABEN BABUBHAI KOTVAL</strong> and <strong>Locohelp</strong> comply with all applicable child safety laws and regulations, including India's <strong>Protection of Children from Sexual Offences (POCSO) Act, 2012</strong>, <strong>Section 67B of the Information Technology Act, 2000</strong>, the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, and Google Play's Child Safety Standards Policy.</p>
+    </section>
+
+    <section class="card">
+      <h2>6. Dedicated Child Safety Point of Contact</h2>
+      <p>If you notice any content or behavior on <strong>Locohelp</strong> that may violate these Child Safety Standards, or if you are a law enforcement or child safety representative, please contact our designated Child Safety Point of Contact immediately:</p>
+      <div class="contact-box">
+        <p><strong>Designated Child Safety Officer / Developer:</strong> PUSHPABEN BABUBHAI KOTVAL (Locohelp)</p>
+        <p><strong>Email:</strong> <a href="mailto:support@locohelp.com?subject=Child%20Safety%20Standards%20Inquiry%20-%20Locohelp">support@locohelp.com</a></p>
+        <p><strong>Website:</strong> <a href="https://www.locohelp.com">https://www.locohelp.com</a> &bull; <a href="https://www.locohelp.com/privacy">Privacy Policy</a></p>
+        <p><strong>Location:</strong> India</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    &copy; 2026 Locohelp (com.locohelp.app) &bull; Developed by PUSHPABEN BABUBHAI KOTVAL &bull; Last Updated: November 2026
+  </footer>
+</body>
+</html>`;
+
+  const serveChildSafetyPage = (_req: express.Request, res: express.Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    return res.status(200).send(CHILD_SAFETY_STANDARDS_HTML);
+  };
+
+  app.get("/child-safety", serveChildSafetyPage);
+  app.get("/child-safety-standards", serveChildSafetyPage);
+  app.get("/csae-policy", serveChildSafetyPage);
 
   app.get("/sitemap.xml", (_req, res) => {
     res.setHeader("Content-Type", "application/xml; charset=utf-8");

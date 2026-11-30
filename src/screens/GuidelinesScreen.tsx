@@ -171,10 +171,45 @@ export default function GuidelinesScreen({ onBack, onReport }: { onBack: () => v
                 : 'General users’ phone numbers remain hidden by default and are only shared voluntarily in chat. To keep our local community safe, any account involved in spam, fraud, or rule violations is immediately reviewed and blocked by our Admin team.'
             }
           />
+
+          <Rule
+            icon={<ShieldAlert className="w-5 h-5 text-rose-600" />}
+            title={
+              language === 'GU'
+                ? '૭. બાળ સુરક્ષા ધોરણો — CSAE અને CSAM પર સંપૂર્ણ પ્રતિબંધ (Child Safety Standards)'
+                : language === 'HI'
+                ? '7. बाल सुरक्षा मानक — CSAE और CSAM पर पूर्ण प्रतिबंध (Child Safety Standards)'
+                : '7. Child Safety Standards — Zero Tolerance for CSAE & CSAM'
+            }
+            desc={
+              language === 'GU'
+                ? 'Locohelp (PUSHPABEN BABUBHAI KOTVAL) માત્ર 18+ વયના પુખ્ત વપરાશકર્તાઓ માટે છે. એપમાં બાળ જાતીય શોષણ અને દુરુપયોગ (CSAE) અથવા CSAM પર સંપૂર્ણ ઝીરો-ટોલરન્સ પ્રતિબંધ છે. કોઈપણ શંકાસ્પદ પોસ્ટ કે ચેટ એપની અંદર Report બટન દ્વારા અથવા support@locohelp.com પર તરત રિપોર્ટ કરી શકાય છે; આવું કન્ટેન્ટ તાત્કાલિક હટાવી એકાઉન્ટ કાયમી બંધ કરવામાં આવે છે અને કાયદા મુજબ સત્તાવાળાઓને (cybercrime.gov.in / POCSO Act / NCMEC) જાણ કરવામાં આવે છે.'
+                : language === 'HI'
+                ? 'Locohelp (PUSHPABEN BABUBHAI KOTVAL) केवल 18+ वयस्क उपयोगकर्ताओं के लिए है। ऐप में बाल यौन शोषण और दुर्व्यवहार (CSAE) या CSAM पर पूर्ण ज़ीरो-टॉलरेंस प्रतिबंध है। किसी भी संदिग्ध पोस्ट या चैट की सूचना ऐप में Report बटन से या support@locohelp.com पर तुरंत दी जा सकती है; उल्लंघन करने वाली सामग्री हटाकर अकाउंट स्थायी रूप से बंद किया जाता है और कानून के अनुसार संबंधित अधिकारियों (cybercrime.gov.in / POCSO Act / NCMEC) को रिपोर्ट किया जाता है।'
+                : 'Locohelp (developed by PUSHPABEN BABUBHAI KOTVAL) is strictly for adults aged 18+ and enforces zero tolerance against Child Sexual Abuse and Exploitation (CSAE) and CSAM. Any suspected CSAE/CSAM content or behavior can be reported in-app via the Report button or by emailing support@locohelp.com. Violating content is immediately removed, accounts are permanently banned, and confirmed incidents are reported to law enforcement and child safety authorities (cybercrime.gov.in, POCSO Act authorities, and NCMEC).'
+            }
+          />
         </div>
 
-        {/* Action Button: Privacy Policy */}
+        {/* Action Buttons: Privacy Policy & Child Safety Standards */}
         <div className="pt-2 space-y-2.5">
+          <a
+            href="/child-safety"
+            className="w-full py-3.5 px-4 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-950/60 text-rose-800 dark:text-rose-200 font-bold text-xs rounded-2xl border border-rose-200 dark:border-rose-800/60 transition-colors flex items-center justify-between cursor-pointer shadow-xs"
+          >
+            <div className="flex items-center gap-2.5">
+              <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              <span>
+                {language === 'EN'
+                  ? 'Read Published Child Safety Standards (CSAE Policy)'
+                  : language === 'GU'
+                  ? 'બાળ સુરક્ષા ધોરણો (Child Safety & CSAE Policy) વાંચો'
+                  : 'बाल सुरक्षा मानक (Child Safety & CSAE Policy) पढ़ें'}
+              </span>
+            </div>
+            <span className="font-black">→</span>
+          </a>
+
           <button
             onClick={() => {
               setIsPrivacyOpen(true);
