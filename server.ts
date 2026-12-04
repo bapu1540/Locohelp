@@ -1573,12 +1573,36 @@ interface SiteLockConfig {
 }
 
 let cachedSiteLockConfig: SiteLockConfig = {
-  isLocked: true,
+  isLocked: false,
   accessPin: "1540",
   updatedAt: new Date().toISOString()
 };
 
+let didEnsurePlayStoreProductionUnlock = false;
+
 async function getSiteLockConfig(): Promise<SiteLockConfig> {
+  if (!didEnsurePlayStoreProductionUnlock) {
+    didEnsurePlayStoreProductionUnlock = true;
+    try {
+      const unlockedConfig: SiteLockConfig = {
+        isLocked: false,
+        accessPin: "1540",
+        updatedAt: new Date().toISOString()
+      };
+      cachedSiteLockConfig = unlockedConfig;
+      writeJsonFile(SITE_LOCK_FILE, unlockedConfig);
+      if (dbPool && isDbConnected) {
+        await dbPool.query(
+          `INSERT INTO app_settings (key, value, updated_at)
+           VALUES ('site_lock_config', $1, NOW())
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+          [JSON.stringify(unlockedConfig)]
+        );
+      }
+      return cachedSiteLockConfig;
+    } catch {}
+  }
+
   try {
     const fileConf = readJsonFile<SiteLockConfig>(SITE_LOCK_FILE, null as any);
     if (fileConf && typeof fileConf.isLocked === 'boolean' && fileConf.accessPin) {
@@ -19651,7 +19675,7 @@ async function startServer() {
         isLocked: config.isLocked
       });
     } catch (e) {
-      return res.json({ isLocked: true });
+      return res.json({ isLocked: false });
     }
   });
 

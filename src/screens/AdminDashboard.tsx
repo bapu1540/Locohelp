@@ -249,7 +249,7 @@ export default function AdminDashboard({ onBack, showToast: externalShowToast }:
 
   // Private Access PIN Lock Gate Settings State
   const [siteLockState, setSiteLockState] = useState<{ isLocked: boolean; accessPin: string }>({
-    isLocked: true,
+    isLocked: false,
     accessPin: '1540'
   });
   const [isSavingSiteLock, setIsSavingSiteLock] = useState(false);

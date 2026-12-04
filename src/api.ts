@@ -2337,7 +2337,7 @@ export async function fetchSiteLockStatus(): Promise<{ isLocked: boolean }> {
       return { isLocked: Boolean(data.isLocked) };
     }
   } catch (e) {}
-  return { isLocked: true };
+  return { isLocked: false };
 }
 
 export async function verifySiteLockPin(pin: string): Promise<{ success: boolean; error?: string }> {
@@ -2367,7 +2367,7 @@ export async function fetchAdminSiteLock(): Promise<{ isLocked: boolean; accessP
       return { isLocked: Boolean(data.isLocked), accessPin: String(data.accessPin || '1540') };
     }
   } catch (e) {}
-  return { isLocked: true, accessPin: '1540' };
+  return { isLocked: false, accessPin: '1540' };
 }
 
 export async function updateAdminSiteLock(
